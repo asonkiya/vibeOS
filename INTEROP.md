@@ -1,0 +1,99 @@
+# Interop contract: vibeOS <-> adaptive-ui
+
+Version 0 (draft), 2026-12-18. Canonical copy: this file, `vibeOS/INTEROP.md`. `adaptive-ui` points here.
+
+**Rule for agents:** neither project changes these shapes alone. A change means bumping the version, adding a changelog line at the bottom, and updating both sides in the same piece of work.
+
+## Why one contract
+
+Both projects are the same idea at different layers: something with a fixed UI (a web page, a desktop app, the shell itself) is turned into **typed records plus named actions**, and **views and key bindings** are written against those types. If both sides use the same shapes, an adapter written for the browser works with a view written for the desktop, and the other way round.
+
+```
+ web page  --adapter-->  Record + Actions  --\
+ desktop app --adapter-> Record + Actions  ---+--> views (reader, wheel HUD, bar widgets)
+ shell state ----------> Record + Actions  --/     key bindings (action names, no coordinates)
+```
+
+## Vocabulary
+
+- **Surface**: where content comes from. `web:<host>`, `app:<app id>`, `shell`.
+- **Kind**: the record type. Kinds are per content type, never per site or per app. Starting set: `chapter`, `video` (defined in `adaptive-ui/SPEC.md`). Desktop additions expected later: `window`, `workspace`, `media` (from MPRIS).
+- **Record**: the typed data for one kind.
+- **Action**: a named operation a surface can perform (`next`, `prev`, `play`, `seek`, ...). Bindings and views refer to action names only.
+- **View**: a renderer over a record kind. Views never read the source UI directly.
+
+## Messages
+
+JSON objects, one per line, UTF-8. Every message carries `v` (contract version) and `type`.
+
+**Announce**: a surface says what it currently is and what it can do.
+
+```json
+{"v":0,"type":"announce","surface":"web:example-novel-site.com","kind":"chapter",
+ "id":"tab-381","actions":["next","prev","toc"],"focused":true}
+```
+
+**Record**: the extracted data, sent on request or on change.
+
+```json
+{"v":0,"type":"record","id":"tab-381","kind":"chapter",
+ "record":{"title":"...","body":"...","chapterNo":12,"next":"https://..."}}
+```
+
+**Invoke**: a view or key binding asks a surface to do something.
+
+```json
+{"v":0,"type":"invoke","id":"tab-381","action":"next","args":{}}
+```
+
+**Result**: the surface's answer.
+
+```json
+{"v":0,"type":"result","id":"tab-381","action":"next","ok":true}
+```
+
+**Gone**: the surface closed or stopped matching an adapter.
+
+```json
+{"v":0,"type":"gone","id":"tab-381"}
+```
+
+Rules:
+- `id` is chosen by the surface and is stable for its lifetime.
+- Unknown fields are ignored; unknown `type` values are dropped without error. That is what lets one side move ahead of the other.
+- `actions` in an announce is the complete current list. A surface re-announces when it changes.
+- Records for a kind must validate against that kind's schema before being sent. A failed validation means no record and a re-announce without the affected actions.
+
+## Transports
+
+The messages are the contract; the pipe is per platform.
+
+| Where | Path |
+|---|---|
+| macOS today | extension -> native messaging host -> the socket the karabiner-config Swift HUD already listens on |
+| vibeOS | extension -> native messaging host -> Unix socket at `$XDG_RUNTIME_DIR/vibeos/bus.sock` -> Quickshell |
+| Desktop apps on vibeOS | per-app adapter process -> same socket |
+
+Quickshell note: its IPC handler functions accept only scalar argument types, so pass each message to the shell as **one JSON string argument**, or have the shell read the socket directly.
+
+## What each project owns
+
+| | adaptive-ui | vibeOS |
+|---|---|---|
+| Adapters | Per-site web adapters, authoring and repair loop | Per-app desktop adapters |
+| Kinds | Defines `chapter`, `video` | Defines `window`, `workspace`, `media` |
+| Views | In-page overlay, reader | Wheel HUD, bar and launcher widgets |
+| Bindings | Karabiner tables on macOS | Compositor key bindings on Linux |
+
+Kind schemas live with the project that defines them and are listed here once stable.
+
+## Open questions
+
+- One bus daemon, or does the shell own the socket?
+- Does `focused` belong in announce, or is focus a separate message from the compositor?
+- How a view asks for a record it has not been sent (a `get` message, or always push).
+- Auth: any local process can connect to a Unix socket in the user's runtime dir. Fine for one user; revisit before anything is shared.
+
+## Changelog
+
+- v0, 2026-12-18: first draft. Nothing implements it yet.

@@ -1,0 +1,15 @@
+//@ pragma UseQApplication
+import Quickshell
+import QtQuick
+import qs.layouts
+
+ShellRoot {
+  // In the Docker dev box Quickshell's per-file watch misses host-side atomic
+  // saves, so dev/watch.sh watches the directory and calls `qs ipc call dev reload`.
+  settings.watchFiles: Quickshell.env("VIBEOS_POLL_RELOAD") !== "1"
+
+  Dev {}
+
+  LazyLoader { active: Config.barMode === "panel"; PanelBar {} }
+  LazyLoader { active: Config.barMode === "floating"; FloatingBar {} }
+}

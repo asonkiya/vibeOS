@@ -1,0 +1,10 @@
+import Quickshell
+import Quickshell.I3
+
+Scope {
+  readonly property var workspaces: I3.workspaces.values
+    .map(w => ({ id: w.number, name: w.name, focused: w.focused, urgent: w.urgent }))
+    .sort((a, b) => a.id - b.id)
+
+  function focusWorkspace(name: string): void { I3.dispatch(`workspace ${name}`); }
+}
