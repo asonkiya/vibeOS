@@ -1,6 +1,6 @@
 # vibeOS
 
-A Linux desktop whose look, layout and behaviour can be reworked on the spot, by editing code that reloads live. Status as of 2026-12-18: milestones 1 and 2 done in a local Docker dev box (headless Sway + Quickshell). See "Dev loop" below and the findings at the end of `HANDOFF.md`.
+A Linux desktop whose look, layout and behaviour can be reworked on the spot, by editing code that reloads live. Status as of 2026-12-18: milestones 1-4 and 6 done in a local Docker dev box (headless Sway + Quickshell): bar, launcher, wheel HUD, and the bus to adaptive-ui with a mock surface. Milestone 5 (the VM with real Hyprland) is next and needs the owner. See "Dev loop" and "Map" below and the findings at the end of `HANDOFF.md`.
 
 Read in this order:
 1. `HANDOFF.md`: how to set up the development environment and the agent loop, and what to build first.
@@ -35,9 +35,10 @@ Most customization lives in the shell layer. Keep shell code compositor-agnostic
 ## Working rules
 
 - **Verify visually.** After a UI change, take a screenshot and look at it before saying it works.
-- **Pin the Hyprland version.** It replaced its config language in 2026 and removed `hyprland.conf` in 0.57. Assume remembered pre-0.55 syntax is wrong; check the current docs.
+- **Pin the Hyprland version.** It replaced its config language in 2026 and removed `hyprland.conf` in 0.57. Assume remembered pre-0.55 syntax is wrong. Check names in `research/hyprland-0.57.2-lua-api.md`, syntax in `compositor/reference-default-0.57.2.lua`, and run `dev/hypr verify` after every edit to `compositor/hyprland.lua`.
+- **Dispatch is Lua since 0.55**: `hyprctl dispatch 'hl.dsp.focus({ workspace = 2 })'`, and the same string through Quickshell's `Hyprland.dispatch`. The reload call is `hl.dsp.reload_config()`; there is no `hl.reload_config`.
 - **Keep the lock screen out of the live-edit loop.** Quickshell had session-lock crash fixes in three consecutive releases.
-- **Quickshell IPC functions need explicit types**, take at most 10 arguments, and only string/int/bool/real/color. Pass structured data as one JSON string.
+- **Quickshell IPC functions need explicit types**, take at most 10 arguments, and only string/int/bool/real/color. Pass structured data as one JSON string. Don't name one `show`: `qs ipc call T show x` collides with `qs ipc show`.
 - **Small commits.** Git history and VM snapshots are the undo.
 - **Restyling stops at the app boundary.** Shell and compositor change instantly; app interiors change at colour level and usually on relaunch. Reaching inside an app needs a per-app adapter.
 
@@ -52,15 +53,31 @@ dev/vibe x qs -p /repo/shell ipc show
 dev/vibe measure                 # edit-to-visible latency
 ```
 
-Edit files under `shell/` and save; the shell reloads in ~80 ms. Shell modules reach the compositor only through `shell/compositor/Compositor.qml`.
+Edit files under `shell/` and save; the shell reloads in ~80 ms. Other commands: `dev/vibe type 'text' -k Return` (keyboard; wtype drops the first key without its built-in delay), `dev/hypr verify` / `dev/hypr probe 'EXPR'` (Hyprland 0.57.2 config checks; needs `docker build -t vibeos-hypr -f dev/Dockerfile.hyprland dev`), `python3 bus/test_bus.py`, `docker exec -d vibeos-dev python3 /repo/bus/mock-surface` (a fake browser chapter on the bus).
+
+## Map
+
+| Where | What | To customize |
+|---|---|---|
+| `shell/Config.qml` | Layout switches: `barMode` panel/floating, `launcherMode` bar/spotlight | Add a switch here, read it where it matters |
+| `shell/Theme.qml`, `shell/wheel/WheelTheme.qml` | Every colour, size and time | Edit values; the wheel's mirror karabiner-config's `hud/Theme.swift` |
+| `shell/layouts/` | Where the bar sits (PanelBar, FloatingBar) | New placement = new file + a `Config` value |
+| `shell/modules/` | Bar pieces (Workspaces, Clock, SearchPill, SurfaceWidget) | Add to `BarContent.qml` |
+| `shell/launcher/Providers.qml` | What search finds: page actions, commands, workspaces, apps | Add a list of `{title, subtitle, tag, run}` and include it in `all` |
+| `shell/wheel/wheel.json` | Wheel layers and items, sublayers.json shape | Items take `run`, `workspace`, `compositor`, or `group` (+`layer`) |
+| `shell/bus/kinds.json` | Labels and keys for each record kind's actions | Add a kind here; the wheel `_page` layer and launcher pick it up |
+| `shell/compositor/` | The only compositor-specific QML (Sway, Hyprland backends) | A new compositor = a new backend implementing the 4 functions |
+| `compositor/hyprland.lua` | Hyprland: monitor, look, keys to shell IPC | `dev/hypr verify` |
+| `bus/` | INTEROP v0 bus daemon, browser native host, mock surface, test | Contract changes go through `INTEROP.md` |
+
+IPC targets (`qs -p shell ipc show`): `dev` (reload, barMode), `launcher` (open/close/toggle/isOpen), `wheel` (open/press/close/setMode/state), `bus` (state, invoke).
 
 ## Unverified, check before relying on it
 
-- `hyprctl eval` and runtime plugin loading (the Hyprland wiki was unreadable during research). Confirmed live commands: the `hyprctl` Lua REPL, `hyprctl config full-reload`, `hl.reload_config()`.
-- Whether Hyprland runs at all in a GPU-less cloud container. Assume not until tested.
+- `hyprctl eval` and runtime plugin loading (the Hyprland wiki was unreadable during research). Confirmed from sources: the `hyprctl` Lua REPL, `hyprctl config full-reload`; confirmed in the 0.57.2 binary: `hl.dsp.reload_config()` (the research's `hl.reload_config()` does not exist).
+- Hyprland at runtime. It cannot run in Docker on a Mac (no DRM render node: Aquamarine finds no allocator, headless or nested in Sway), so `HyprlandBackend.qml`, the key bindings and layer rules have only passed `--verify-config`. Whether the Lua config auto-reloads on save is unknown.
 - Whether Quickshell installs via Nix in a *cloud* session (it does in local Docker on arm64).
 - Edit-to-visible on real Hyprland in the VM. Measured only in Docker (see `HANDOFF.md`).
-- `shell/compositor/HyprlandBackend.qml` has never run.
 
 ## Sibling project
 
