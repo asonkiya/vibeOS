@@ -1,5 +1,6 @@
-# Hyprland variant of the dev box: headless Hyprland on Mesa llvmpipe.
-# Experimental: checks the Hyprland backend and Lua config without the VM.
+# Hyprland 0.57.2 for dev/hypr (config verify and API probe). Hyprland itself
+# cannot run here: no DRM render node in Docker on a Mac. Mesa is left in for
+# a future host that has /dev/dri.
 FROM vibeos-dev
 ARG NIXPKGS=github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575
 RUN nix --extra-experimental-features "nix-command flakes" profile add \
