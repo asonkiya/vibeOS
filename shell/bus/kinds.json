@@ -1,0 +1,19 @@
+{
+  "_comment": "Per kind: how a view names and keys each action. Keys are karabiner-style codes, so the wheel and a future compositor binding table share them.",
+  "chapter": {
+    "title": "Chapter",
+    "actions": {
+      "next": { "key": "N", "code": "n", "label": "Next chapter" },
+      "prev": { "key": "P", "code": "p", "label": "Previous chapter" },
+      "toc":  { "key": "T", "code": "t", "label": "Contents" }
+    }
+  },
+  "video": {
+    "title": "Video",
+    "actions": {
+      "play":  { "key": "Space", "code": "spacebar", "label": "Play / pause" },
+      "seek":  { "key": "L", "code": "l", "label": "Seek +10 s" },
+      "next":  { "key": "N", "code": "n", "label": "Next video" }
+    }
+  }
+}

@@ -6,6 +6,7 @@
         { "key": "O", "code": "o", "label": "Open apps", "group": true },
         { "key": "W", "code": "w", "label": "Window", "group": true },
         { "key": "S", "code": "s", "label": "System", "group": true },
+        { "key": "P", "code": "p", "label": "Page", "group": true, "layer": "_page" },
         { "key": "Space", "code": "spacebar", "label": "Launcher", "run": "qs -p \"$VIBEOS_SHELL\" ipc call launcher toggle" },
         { "key": "T", "code": "t", "label": "Terminal", "run": "foot" },
         { "key": "1", "code": "1", "label": "Workspace 1", "workspace": "1" },

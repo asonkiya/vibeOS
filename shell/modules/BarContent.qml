@@ -13,7 +13,9 @@ Item {
   Row {
     id: left
     anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+    spacing: 16
     Workspaces {}
+    SurfaceWidget {}
   }
   SearchPill {
     id: search

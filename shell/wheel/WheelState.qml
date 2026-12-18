@@ -3,13 +3,15 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 import qs.compositor
+import qs.bus
 
 // The wheel's state machine, after karabiner-config's HUDController:
 //   hidden --open--> pending --(holdMs)--> full --press--> quiet --close--> hidden
 // A press while pending runs the item without the wheel ever showing.
 // Data: wheel.json, shaped like karabiner-config's sublayers.json
 //   { mode: { layer: { title, items: [{ key, code, label, group?, <one effect> }] } } }
-// Effects: run (shell), workspace (name), compositor (Compositor.command verb).
+// Effects: run (shell), workspace (name), compositor (Compositor.command verb),
+// invoke (a bus action; items of the _page layer). A group opens `layer` or its code.
 Singleton {
   id: root
 
@@ -23,7 +25,18 @@ Singleton {
     try { return JSON.parse(file.text()); }
     catch (e) { console.warn("wheel.json:", e); return {}; }
   }
-  readonly property var menu: (data[mode] || {})[layer] || { title: layer, items: [] }
+  readonly property var menu: layer === "_page" ? pageMenu
+                            : (data[mode] || {})[layer] || { title: layer, items: [] }
+  // The focused bus surface's actions, keyed by kinds.json. An item with
+  // "layer": "_page" in wheel.json opens it.
+  readonly property var pageMenu: {
+    const f = Bus.focused;
+    if (!f) return { title: "No page", items: [] };
+    return { title: Kinds.title(f.kind), items: f.actions.map(a => {
+      const k = Kinds.action(f.kind, a);
+      return { key: k.key, code: k.code, label: k.label, invoke: { id: f.id, action: a } };
+    }) };
+  }
   readonly property var items: menu.items
 
   FileView { id: file; path: Qt.resolvedUrl("wheel.json"); blockLoading: true; watchChanges: true; onFileChanged: reload() }
@@ -39,7 +52,7 @@ Singleton {
     if (state === "hidden") return;
     const it = items.find(i => i.code === code);
     if (!it) return;
-    if (it.group) { open(it.code); state = "full"; hold.stop(); return; }
+    if (it.group) { open(it.layer || it.code); state = "full"; hold.stop(); return; }
     run(it);
     held = modifierHeld;
     litCode = code;
@@ -53,6 +66,7 @@ Singleton {
     if (it.run) Quickshell.execDetached({ command: ["sh", "-c", it.run], environment: { VIBEOS_SHELL: shell } });
     else if (it.workspace) Compositor.focusWorkspace(it.workspace);
     else if (it.compositor) Compositor.command(it.compositor);
+    else if (it.invoke) Bus.invoke(it.invoke.id, it.invoke.action);
   }
 
   Timer { id: hold; interval: WheelTheme.holdMs; onTriggered: if (root.state === "pending") root.state = "full" }

@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""A stand-in for the adaptive-ui extension: one `chapter` surface on the bus.
+
+  mock-surface [id]     announce, send a record, answer invokes until killed
+
+next/prev change the chapter and re-send the record; toc returns ok.
+Dev-only. The real surface is the extension's native messaging host.
+"""
+import asyncio, json, os, sys
+
+SID = sys.argv[1] if len(sys.argv) > 1 else "tab-381"
+HOST = "web:example-novel-site.com"
+path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "vibeos", "bus.sock")
+
+def record(n):
+    return {"v": 0, "type": "record", "id": SID, "kind": "chapter",
+            "record": {"title": f"Chapter {n}: The Long Road", "body": "...", "chapterNo": n,
+                       "next": f"https://example-novel-site.com/novel/1/chapter-{n + 1}",
+                       "prev": f"https://example-novel-site.com/novel/1/chapter-{n - 1}"}}
+
+def actions(n):
+    return ["next", "toc"] + (["prev"] if n > 1 else [])
+
+async def main():
+    r, w = await asyncio.open_unix_connection(path)
+    send = lambda m: w.write((json.dumps(m) + "\n").encode())
+    n = 12
+    send({"v": 0, "type": "announce", "surface": HOST, "kind": "chapter", "id": SID,
+          "actions": actions(n), "focused": True})
+    send(record(n))
+    while line := await r.readline():
+        m = json.loads(line)
+        if m.get("type") != "invoke" or m.get("id") != SID:
+            continue
+        a, ok = m.get("action"), True
+        if a == "next": n += 1
+        elif a == "prev" and n > 1: n -= 1
+        elif a != "toc": ok = False
+        send({"v": 0, "type": "result", "id": SID, "action": a, "ok": ok})
+        if a in ("next", "prev"):
+            send({"v": 0, "type": "announce", "surface": HOST, "kind": "chapter", "id": SID,
+                  "actions": actions(n), "focused": True})
+            send(record(n))
+        print(f"mock-surface: {a} -> chapter {n}", file=sys.stderr, flush=True)
+
+asyncio.run(main())

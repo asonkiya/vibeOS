@@ -2,6 +2,7 @@ pragma Singleton
 import Quickshell
 import QtQuick
 import qs.compositor
+import qs.bus
 
 // Everything the launcher can find. An item is
 //   { title, subtitle, tag, run: function }
@@ -16,10 +17,19 @@ Singleton {
     title: `Workspace ${w.name}`, subtitle: w.focused ? "current" : "", tag: "go",
     run: () => Compositor.focusWorkspace(w.name) }))
 
+  // Actions of the focused bus surface, e.g. "Next chapter" while reading.
+  readonly property var page: {
+    const f = Bus.focused;
+    if (!f) return [];
+    const where = f.record && f.record.title ? f.record.title : f.surface;
+    return f.actions.map(a => ({ title: Kinds.action(f.kind, a).label, subtitle: where, tag: f.kind,
+                                 run: () => Bus.invoke(f.id, a) }));
+  }
+
   readonly property var commands: [
     { title: "Reload shell", subtitle: "re-read every QML file", tag: "shell",
       run: () => Quickshell.reload(false) },
   ]
 
-  readonly property var all: [...commands, ...workspaces, ...apps]
+  readonly property var all: [...page, ...commands, ...workspaces, ...apps]
 }

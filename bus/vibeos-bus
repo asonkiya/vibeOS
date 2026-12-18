@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""vibeOS message bus: INTEROP.md v0 over a Unix socket.
+
+  vibeos-bus serve            run the bus at $XDG_RUNTIME_DIR/vibeos/bus.sock
+  vibeos-bus send JSON...     send messages, one per argument, and exit
+  vibeos-bus listen           print every message (after the replay) until killed
+
+The bus is deliberately dumb. Every line from one client goes to all others.
+It keeps the last announce and record per surface id so a client that
+connects late (a reloaded shell, a new view) gets current state at once, and
+it sends `gone` for surfaces whose connection drops without saying so.
+Lines that are not JSON objects with `v` and `type` are dropped. It does not
+check kinds or actions; that is each side's job.
+"""
+import asyncio, json, os, sys
+
+def sock_path():
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return os.path.join(base, "vibeos", "bus.sock")
+
+def log(*a):
+    print("vibeos-bus:", *a, file=sys.stderr, flush=True)
+
+class Bus:
+    def __init__(self):
+        self.clients = {}       # writer -> set of surface ids it announced
+        self.announces = {}     # id -> announce message
+        self.records = {}       # id -> record message
+
+    def _send(self, w, line):
+        try:
+            w.write(line)
+        except Exception:
+            pass
+
+    def broadcast(self, msg, exclude=None):
+        line = (json.dumps(msg, separators=(",", ":")) + "\n").encode()
+        for w in list(self.clients):
+            if w is not exclude:
+                self._send(w, line)
+
+    def remember(self, msg, origin):
+        t, sid = msg.get("type"), msg.get("id")
+        if not isinstance(sid, str):
+            return
+        if t == "announce":
+            self.announces[sid] = msg
+            self.clients[origin].add(sid)
+        elif t == "record":
+            self.records[sid] = msg
+        elif t == "gone":
+            self.announces.pop(sid, None)
+            self.records.pop(sid, None)
+            self.clients[origin].discard(sid)
+
+    async def handle(self, reader, writer):
+        self.clients[writer] = set()
+        for m in [*self.announces.values(), *self.records.values()]:
+            self._send(writer, (json.dumps(m, separators=(",", ":")) + "\n").encode())
+        try:
+            while line := await reader.readline():
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    log("dropped non-JSON line"); continue
+                if not isinstance(msg, dict) or "v" not in msg or not isinstance(msg.get("type"), str):
+                    log("dropped message without v/type"); continue
+                self.remember(msg, writer)
+                self.broadcast(msg, exclude=writer)
+        except (ConnectionError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            owned = self.clients.pop(writer, set())
+            for sid in owned:
+                self.announces.pop(sid, None)
+                self.records.pop(sid, None)
+                self.broadcast({"v": 0, "type": "gone", "id": sid})
+            writer.close()
+
+async def serve():
+    path = sock_path()
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    if os.path.exists(path):
+        try:  # another bus is live: leave it alone
+            _, w = await asyncio.open_unix_connection(path); w.close()
+            log("already running at", path); return
+        except OSError:
+            os.unlink(path)
+    bus = Bus()
+    server = await asyncio.start_unix_server(bus.handle, path)
+    os.chmod(path, 0o600)
+    log("listening at", path)
+    async with server:
+        await server.serve_forever()
+
+async def send(msgs):
+    _, w = await asyncio.open_unix_connection(sock_path())
+    for m in msgs:
+        json.loads(m)  # fail loudly on bad input
+        w.write(m.encode() + b"\n")
+    await w.drain(); w.close()
+
+async def listen():
+    r, _ = await asyncio.open_unix_connection(sock_path())
+    while line := await r.readline():
+        sys.stdout.write(line.decode()); sys.stdout.flush()
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "serve": asyncio.run(serve())
+    elif cmd == "send": asyncio.run(send(sys.argv[2:]))
+    elif cmd == "listen": asyncio.run(listen())
+    else: print(__doc__, file=sys.stderr); sys.exit(2)

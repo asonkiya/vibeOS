@@ -12,6 +12,7 @@ export WAYLAND_DISPLAY SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
 printf 'WAYLAND_DISPLAY=%s\nSWAYSOCK=%s\n' "$WAYLAND_DISPLAY" "$SWAYSOCK" > /tmp/env
 # A few workspaces so the bar has something to show.
 swaymsg -q 'workspace 1; exec foot; workspace 3; exec foot; workspace 2; exec foot'
+python3 /repo/bus/vibeos-bus serve >/tmp/bus.log 2>&1 &
 bash /repo/dev/watch.sh &
 # qs exits if the first load fails (a later failed reload keeps the old shell).
 # Restart it so a broken first load is fixed by the next save, not a container restart.
