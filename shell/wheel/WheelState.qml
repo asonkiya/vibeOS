@@ -15,9 +15,19 @@ import qs.bus
 Singleton {
   id: root
 
-  property string state: "hidden"     // hidden | pending | full | quiet
-  property string mode: "normal"
-  property string layer: "_top"
+  // Kept across reloads, so the wheel can be restyled while it is up.
+  property alias state: persist.state     // hidden | pending | full | quiet
+  property alias mode: persist.mode
+  property alias layer: persist.layer
+  PersistentProperties {
+    id: persist
+    reloadableId: "wheelState"
+    property string state: "hidden"
+    property string mode: "normal"
+    property string layer: "_top"
+    // A reload mid-hold would strand the wheel invisible: show it.
+    onReloaded: if (state === "pending") state = "full"
+  }
   property string litCode: ""
   property bool held: false           // a modifier was down at the last press: stay open
 

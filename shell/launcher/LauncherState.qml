@@ -6,8 +6,15 @@ import Quickshell.Io
 // (the bar's search pill, a key binding via IPC).
 Singleton {
   id: root
-  property bool open: false
-  property string query: ""
+  // Kept across reloads, so the launcher can be restyled while it is open.
+  property alias open: persist.open
+  property alias query: persist.query
+  PersistentProperties {
+    id: persist
+    reloadableId: "launcherState"
+    property bool open: false
+    property string query: ""
+  }
 
   function show(q: string): void { query = q; open = true; }
   function hide(): void { open = false; query = ""; }

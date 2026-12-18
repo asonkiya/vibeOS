@@ -60,6 +60,7 @@ LazyLoader {
             anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
             verticalAlignment: TextInput.AlignVCenter
             text: LauncherState.query
+            onTextChanged: LauncherState.query = text   // survives a reload
             focus: true
             color: Theme.text
             selectionColor: Theme.accent
