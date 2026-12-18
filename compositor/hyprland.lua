@@ -1,5 +1,6 @@
 -- vibeOS compositor config for Hyprland 0.57 (Lua; hyprland.conf is gone).
--- Install: ln -s <repo>/compositor/hyprland.lua ~/.config/hypr/hyprland.lua
+-- Installed by ./install.sh as a stub ~/.config/hypr/hyprland.lua that sets
+-- VIBEOS_REPO and dofile()s this file.
 -- Check without a session: dev/hypr verify
 -- API names: research/hyprland-0.57.2-lua-api.md. Syntax reference:
 -- compositor/reference-default-0.57.2.lua. Do not trust remembered pre-0.55 syntax.
@@ -7,7 +8,7 @@
 -- Kept small on purpose: the shell (Quickshell, shell/) owns everything the
 -- owner customizes; this file only places windows and routes keys to it.
 
-local repo  = os.getenv("VIBEOS_REPO") or (os.getenv("HOME") .. "/vibeOS")
+local repo  = VIBEOS_REPO or os.getenv("VIBEOS_REPO") or (os.getenv("HOME") .. "/vibeOS")
 local qs    = "qs -p " .. repo .. "/shell"
 local term  = os.getenv("TERMINAL") or "foot"
 local mod   = "SUPER"
