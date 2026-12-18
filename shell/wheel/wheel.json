@@ -1,0 +1,45 @@
+{
+  "normal": {
+    "_top": {
+      "title": "Hyper",
+      "items": [
+        { "key": "O", "code": "o", "label": "Open apps", "group": true },
+        { "key": "W", "code": "w", "label": "Window", "group": true },
+        { "key": "S", "code": "s", "label": "System", "group": true },
+        { "key": "Space", "code": "spacebar", "label": "Launcher", "run": "qs -p \"$VIBEOS_SHELL\" ipc call launcher toggle" },
+        { "key": "T", "code": "t", "label": "Terminal", "run": "foot" },
+        { "key": "1", "code": "1", "label": "Workspace 1", "workspace": "1" },
+        { "key": "2", "code": "2", "label": "Workspace 2", "workspace": "2" },
+        { "key": "3", "code": "3", "label": "Workspace 3", "workspace": "3" },
+        { "key": "R", "code": "r", "label": "Reload shell", "run": "qs -p \"$VIBEOS_SHELL\" ipc call dev reload" },
+        { "key": "/", "code": "slash", "label": "Search", "run": "qs -p \"$VIBEOS_SHELL\" ipc call launcher open ''" }
+      ]
+    },
+    "o": {
+      "title": "Open apps",
+      "items": [
+        { "key": "T", "code": "t", "label": "Terminal", "run": "foot" },
+        { "key": "B", "code": "b", "label": "Browser", "run": "xdg-open https://" },
+        { "key": "F", "code": "f", "label": "Files", "run": "foot -e sh -c 'ls; exec sh'" }
+      ]
+    },
+    "w": {
+      "title": "Window",
+      "items": [
+        { "key": "H", "code": "h", "label": "Focus left", "compositor": "focus left" },
+        { "key": "J", "code": "j", "label": "Focus down", "compositor": "focus down" },
+        { "key": "K", "code": "k", "label": "Focus up", "compositor": "focus up" },
+        { "key": "L", "code": "l", "label": "Focus right", "compositor": "focus right" },
+        { "key": "F", "code": "f", "label": "Fullscreen", "compositor": "fullscreen" },
+        { "key": "Q", "code": "q", "label": "Close window", "compositor": "close" }
+      ]
+    },
+    "s": {
+      "title": "System",
+      "items": [
+        { "key": "R", "code": "r", "label": "Reload shell", "run": "qs -p \"$VIBEOS_SHELL\" ipc call dev reload" },
+        { "key": "L", "code": "l", "label": "Lock (not live-edited)", "run": "true" }
+      ]
+    }
+  }
+}

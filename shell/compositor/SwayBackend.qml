@@ -7,4 +7,7 @@ Scope {
     .sort((a, b) => a.id - b.id)
 
   function focusWorkspace(name: string): void { I3.dispatch(`workspace ${name}`); }
+  function focusDirection(dir: string): void { I3.dispatch(`focus ${dir}`); }
+  function toggleFullscreen(): void { I3.dispatch("fullscreen toggle"); }
+  function closeWindow(): void { I3.dispatch("kill"); }
 }

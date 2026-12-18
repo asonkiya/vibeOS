@@ -3,6 +3,7 @@ import Quickshell
 import QtQuick
 import qs.layouts
 import qs.launcher
+import qs.wheel
 
 ShellRoot {
   // In the Docker dev box Quickshell's per-file watch misses host-side atomic
@@ -15,4 +16,5 @@ ShellRoot {
   LazyLoader { active: Config.barMode === "floating"; FloatingBar {} }
 
   Launcher {}
+  Wheel {}
 }
