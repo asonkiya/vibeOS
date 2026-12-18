@@ -1,0 +1,7 @@
+{
+  "name": "com.vibeos.bus",
+  "description": "vibeOS bus bridge (INTEROP.md v0)",
+  "path": "/ABSOLUTE/PATH/TO/vibeOS/bus/native-host",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://EXTENSION_ID/"]
+}

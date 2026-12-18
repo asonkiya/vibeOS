@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Chrome/Firefox native messaging host: the browser extension's pipe to the vibeOS bus.
+
+The browser starts this with the extension's port on stdin/stdout, framed as
+a 4-byte native-endian length + UTF-8 JSON. Each frame from the extension
+goes to the bus as one line; each bus line goes back as one frame. Messages
+are passed through unchanged (INTEROP.md v0); the bus validates v/type.
+If the bus is not running the host exits, and the extension should
+reconnect later.
+"""
+import asyncio, json, os, struct, sys
+
+MAX_TO_BROWSER = 1024 * 1024    # Chrome's limit for host -> extension
+
+def sock_path():
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return os.path.join(base, "vibeos", "bus.sock")
+
+def log(*a):
+    print("vibeos native-host:", *a, file=sys.stderr, flush=True)
+
+async def browser_to_bus(stdin, writer):
+    while True:
+        head = await stdin.readexactly(4)
+        (n,) = struct.unpack("=I", head)
+        body = await stdin.readexactly(n)
+        try:
+            json.loads(body)
+        except ValueError:
+            log("dropped non-JSON frame"); continue
+        writer.write(body.replace(b"\n", b" ") + b"\n")
+        await writer.drain()
+
+async def bus_to_browser(reader, out):
+    while line := await reader.readline():
+        body = line.rstrip(b"\n")
+        if len(body) > MAX_TO_BROWSER:
+            log("dropped oversize message"); continue
+        out.write(struct.pack("=I", len(body)) + body)
+        out.flush()
+
+async def main():
+    loop = asyncio.get_running_loop()
+    stdin = asyncio.StreamReader()
+    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(stdin), sys.stdin)
+    try:
+        reader, writer = await asyncio.open_unix_connection(sock_path())
+    except OSError as e:
+        log("bus not reachable:", e); sys.exit(1)
+    tasks = [asyncio.create_task(browser_to_bus(stdin, writer)),
+             asyncio.create_task(bus_to_browser(reader, sys.stdout.buffer))]
+    # Either side closing ends the host; the bus then sends `gone` for its surfaces.
+    done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    for t in pending: t.cancel()
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except (asyncio.IncompleteReadError, BrokenPipeError, KeyboardInterrupt):
+        pass
