@@ -4,6 +4,7 @@
 #   dev/vibe shot [f]  screenshot to dev/shots/<f or latest>.png
 #   dev/vibe log       Quickshell log
 #   dev/vibe measure [n] edit-to-visible latency, n runs
+#   dev/vibe type ARGS  wtype into the session, e.g. type 'ws 3' -k Return
 #   dev/vibe x CMD...  run CMD inside the session (e.g. dev/vibe x qs ipc show)
 #   dev/vibe down
 set -e
@@ -20,7 +21,10 @@ case "$1" in
     run grim "/repo/$f" && echo "$f" ;;
   log) docker exec "$NAME" cat /tmp/qs.log ;;
   measure) docker exec "$NAME" sh /repo/dev/measure.sh "${2:-5}" ;;
+  # wtype's first key per invocation is lost while the compositor takes its
+  # keymap; -s 150 sleeps before it.
+  type) shift; run wtype -s 150 "$@" ;;
   x) shift; run "$@" ;;
   down) docker rm -f "$NAME" >/dev/null ;;
-  *) sed -n '2,9p' "$0"; exit 1 ;;
+  *) sed -n '2,10p' "$0"; exit 1 ;;
 esac

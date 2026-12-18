@@ -1,10 +1,28 @@
 import QtQuick
-import QtQuick.Layouts
+import qs
 
-// What the bar shows, independent of where it is placed.
-RowLayout {
-  spacing: 16
-  Workspaces { Layout.alignment: Qt.AlignVCenter }
-  Item { Layout.fillWidth: true; Layout.preferredWidth: 24 }
-  Clock { Layout.alignment: Qt.AlignVCenter }
+// What the bar shows, independent of where it is placed. The search pill stays
+// centred; implicitWidth is symmetric so a floating bar keeps it centred too.
+Item {
+  readonly property bool showSearch: Config.launcherMode === "bar"
+  readonly property real side: Math.max(left.implicitWidth, right.implicitWidth)
+  implicitWidth: showSearch ? 2 * side + search.implicitWidth + 48
+                            : left.implicitWidth + right.implicitWidth + 32
+  implicitHeight: Theme.barHeight
+
+  Row {
+    id: left
+    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+    Workspaces {}
+  }
+  SearchPill {
+    id: search
+    visible: parent.showSearch
+    anchors.centerIn: parent
+  }
+  Row {
+    id: right
+    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+    Clock {}
+  }
 }

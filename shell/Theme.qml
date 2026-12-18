@@ -15,4 +15,10 @@ Singleton {
   readonly property int fontSize: 13
   readonly property int barHeight: 32
   readonly property int radius: 10
+
+  readonly property int searchWidth: 420
+  readonly property int searchHeight: 24
+  // Where the launcher's field sits so it lands exactly on the bar's pill.
+  readonly property real searchTop: (Config.barMode === "panel" ? 0 : 14 + 2)
+                                    + (barHeight - searchHeight) / 2 - 6
 }
