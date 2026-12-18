@@ -1,0 +1,118 @@
+# Hyprland 0.57.2 Lua API, as the binary reports it
+
+Read on 2026-12-18 from Hyprland 0.57.2 (nixpkgs `1e69be9`) by running a config
+under `--verify-config` that lists the `hl` tables (`dev/hypr probe "$(cat dev/hypr-api.lua)"`).
+Names only; arguments come from `compositor/reference-default-0.57.2.lua`
+(the config Hyprland 0.57.2 generates itself) or must be checked the same way.
+
+## hl
+- `hl.animation` (function)
+- `hl.bind` (function)
+- `hl.clear_crashed_lockscreen` (function)
+- `hl.config` (function)
+- `hl.curve` (function)
+- `hl.define_submap` (function)
+- `hl.device` (function)
+- `hl.dispatch` (function)
+- `hl.dsp` (table)
+- `hl.env` (function)
+- `hl.exec_cmd` (function)
+- `hl.exec_scheduled_prop_refresh_immediately` (function)
+- `hl.gesture` (function)
+- `hl.get_active_monitor` (function)
+- `hl.get_active_special_workspace` (function)
+- `hl.get_active_window` (function)
+- `hl.get_active_workspace` (function)
+- `hl.get_config` (function)
+- `hl.get_current_submap` (function)
+- `hl.get_cursor_pos` (function)
+- `hl.get_devices` (function)
+- `hl.get_last_window` (function)
+- `hl.get_last_workspace` (function)
+- `hl.get_layers` (function)
+- `hl.get_loaded_plugins` (function)
+- `hl.get_monitor` (function)
+- `hl.get_monitor_at` (function)
+- `hl.get_monitor_at_cursor` (function)
+- `hl.get_monitors` (function)
+- `hl.get_urgent_window` (function)
+- `hl.get_window` (function)
+- `hl.get_windows` (function)
+- `hl.get_workspace` (function)
+- `hl.get_workspace_windows` (function)
+- `hl.get_workspaces` (function)
+- `hl.is_key_down` (function)
+- `hl.layer_rule` (function)
+- `hl.layout` (table)
+- `hl.monitor` (function)
+- `hl.notification` (table)
+- `hl.on` (function)
+- `hl.permission` (function)
+- `hl.plugin` (table)
+- `hl.timer` (function)
+- `hl.unbind` (function)
+- `hl.version` (function)
+- `hl.window_rule` (function)
+- `hl.workspace_rule` (function)
+
+## hl.dsp (dispatchers; `hyprctl dispatch` takes these as Lua, e.g. `hyprctl dispatch 'hl.dsp.exit()'`)
+- `hl.dsp.cursor` (table)
+- `hl.dsp.dpms` (function)
+- `hl.dsp.event` (function)
+- `hl.dsp.exec_cmd` (function)
+- `hl.dsp.exec_raw` (function)
+- `hl.dsp.exit` (function)
+- `hl.dsp.focus` (function)
+- `hl.dsp.force_idle` (function)
+- `hl.dsp.force_renderer_reload` (function)
+- `hl.dsp.global` (function)
+- `hl.dsp.group` (table)
+- `hl.dsp.layout` (function)
+- `hl.dsp.no_op` (function)
+- `hl.dsp.pass` (function)
+- `hl.dsp.release_input_capture` (function)
+- `hl.dsp.reload_config` (function)
+- `hl.dsp.send_key_state` (function)
+- `hl.dsp.send_shortcut` (function)
+- `hl.dsp.submap` (function)
+- `hl.dsp.window` (table)
+- `hl.dsp.workspace` (table)
+
+## hl.dsp.window
+- `hl.dsp.window.alter_zorder` (function)
+- `hl.dsp.window.bring_to_top` (function)
+- `hl.dsp.window.center` (function)
+- `hl.dsp.window.clear_tags` (function)
+- `hl.dsp.window.close` (function)
+- `hl.dsp.window.cycle_next` (function)
+- `hl.dsp.window.deny_from_group` (function)
+- `hl.dsp.window.drag` (function)
+- `hl.dsp.window.float` (function)
+- `hl.dsp.window.fullscreen` (function)
+- `hl.dsp.window.fullscreen_state` (function)
+- `hl.dsp.window.kill` (function)
+- `hl.dsp.window.move` (function)
+- `hl.dsp.window.pin` (function)
+- `hl.dsp.window.pseudo` (function)
+- `hl.dsp.window.resize` (function)
+- `hl.dsp.window.set_prop` (function)
+- `hl.dsp.window.signal` (function)
+- `hl.dsp.window.swap` (function)
+- `hl.dsp.window.tag` (function)
+- `hl.dsp.window.toggle_swallow` (function)
+
+## hl.dsp.workspace
+- `hl.dsp.workspace.change_id` (function)
+- `hl.dsp.workspace.move` (function)
+- `hl.dsp.workspace.rename` (function)
+- `hl.dsp.workspace.swap_monitors` (function)
+- `hl.dsp.workspace.toggle_special` (function)
+
+## What a probe proves
+
+`hl.dsp.*` constructors do not validate their arguments: `hl.dsp.focus({ bogus = 1 })`
+and `hl.dsp.focus({ direction = "sideways" })` both construct without error. A clean
+`dev/hypr verify` therefore proves names exist and config keys/fields are known
+(`hl.config` and `hl.layer_rule` do reject unknown fields), not that dispatcher
+arguments are right. Argument shapes used in `compositor/hyprland.lua` are copied
+from the generated reference config.

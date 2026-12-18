@@ -1,17 +1,22 @@
 import Quickshell
 import Quickshell.Hyprland
 
-// UNTESTED: needs the VM. Dispatcher names below are the pre-Lua ones that
-// Quickshell's Hyprland.dispatch passes through; check them against 0.57.
+// UNTESTED at runtime: Hyprland needs a GPU, so this waits for the VM.
+// Since 0.55 `dispatch` takes a Lua expression (as `hyprctl dispatch` does),
+// not the old "workspace 2" form. Names are checked against 0.57.2 in
+// research/hyprland-0.57.2-lua-api.md.
 Scope {
   readonly property var workspaces: Hyprland.workspaces.values
     .filter(w => w.id > 0)
     .map(w => ({ id: w.id, name: w.name, focused: w.focused, urgent: w.urgent }))
     .sort((a, b) => a.id - b.id)
 
-  readonly property var dirs: ({ left: "l", right: "r", up: "u", down: "d" })
-  function focusWorkspace(name: string): void { Hyprland.dispatch(`workspace ${name}`); }
-  function focusDirection(dir: string): void { Hyprland.dispatch(`movefocus ${dirs[dir]}`); }
-  function toggleFullscreen(): void { Hyprland.dispatch("fullscreen"); }
-  function closeWindow(): void { Hyprland.dispatch("killactive"); }
+  function lua(expr: string): void { Hyprland.dispatch(expr); }
+  function focusWorkspace(name: string): void {
+    const ws = /^\d+$/.test(name) ? name : JSON.stringify(name);
+    lua(`hl.dsp.focus({ workspace = ${ws} })`);
+  }
+  function focusDirection(dir: string): void { lua(`hl.dsp.focus({ direction = "${dir}" })`); }
+  function toggleFullscreen(): void { lua("hl.dsp.window.fullscreen()"); }
+  function closeWindow(): void { lua("hl.dsp.window.close()"); }
 }

@@ -1,0 +1,33 @@
+#!/bin/sh
+# Hyprland 0.57.2 checks that need no session (no GPU in Docker on a Mac, so
+# Hyprland itself cannot run here; its config verifier can).
+#   dev/hypr verify [file]   --verify-config on compositor/hyprland.lua (default)
+#   dev/hypr probe 'EXPR'    evaluate a Lua expression in Hyprland's config
+#                            runtime and print it, e.g. dev/hypr probe 'type(hl.dsp.focus)'
+# Image: docker build -t vibeos-hypr -f dev/Dockerfile.hyprland dev
+set -e
+cd "$(dirname "$0")/.."
+run() {
+  docker run --rm -i -v "$PWD:/repo" vibeos-hypr sh -c '
+    mkdir -p /tmp/run ~/.config/hypr && chmod 700 /tmp/run
+    cat > ~/.config/hypr/hyprland.lua
+    # The first verify in a fresh container segfaults (0.57.2); the second works.
+    Hyprland --i-am-really-stupid --verify-config >/dev/null 2>&1 || true
+    Hyprland --i-am-really-stupid --verify-config 2>&1 | grep -A100 "parsing result" | tail -n +2 | grep -v "^$" || true'
+}
+case "$1" in
+  verify)
+    f="${2:-compositor/hyprland.lua}"
+    out=$( { echo 'VIBEOS_VERIFY = true'; cat "$f"; } | run)
+    if echo "$out" | grep -qi "config ok"; then echo "ok: $f"; exit 0; fi
+    # Line numbers are off by one: the VIBEOS_VERIFY line is prepended.
+    echo "$out" | awk -v f="$f" '{ while (match($0, /\/root\/.config\/hypr\/hyprland.lua:[0-9]+/)) {
+        n = substr($0, RSTART + 32, RLENGTH - 32) - 1
+        $0 = substr($0, 1, RSTART - 1) f ":" n substr($0, RSTART + RLENGTH) } print }'
+    exit 1 ;;
+  probe)
+    # Unknown config keys are reported verbatim, so smuggle the value out as one.
+    printf 'local ok, r = pcall(function() return %s end)\nlocal s = tostring(r):gsub("[^%%w,.=]", "_")\nhl.config({ general = { ["PROBE_" .. s] = 1 } })\n' "$2" \
+      | run | grep -o "PROBE_[^']*" | cut -c7- ;;
+  *) sed -n '2,8p' "$0"; exit 1 ;;
+esac
