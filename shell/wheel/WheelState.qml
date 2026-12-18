@@ -32,7 +32,7 @@ Singleton {
     layer = l || "_top"; litCode = "";
     state = "pending"; hold.restart();
   }
-  function close(): void {
+  function close(): void { hold.stop(); state = "hidden"; litCode = ""; }
 
   // A key went down on the wheel (or a binding reported one over IPC).
   function press(code: string, modifierHeld: bool): void {
