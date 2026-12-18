@@ -15,14 +15,12 @@ case "$hv" in 0.57.*) say "Hyprland $hv ok" ;; *) say "WARNING: Hyprland '$hv', 
 case "$qv" in 0.3.*) say "Quickshell $qv ok" ;; *) say "WARNING: Quickshell '$qv', shell written for 0.3.x" ;; esac
 command -v python3 >/dev/null || { say "python3 is needed for the bus"; exit 1; }
 
-# Compositor: a stub that points at the repo, so edits land in git.
+# Compositor: symlink the repo config (Hyprland's auto-reload follows
+# symlinks, so edits in the repo apply on save) and record where the repo is.
 mkdir -p "$HOME/.config/hypr"
 backup "$HOME/.config/hypr/hyprland.lua"
-cat > "$HOME/.config/hypr/hyprland.lua" <<LUA
--- Written by vibeOS install.sh. The config lives in the repo.
-VIBEOS_REPO = "$REPO"
-dofile(VIBEOS_REPO .. "/compositor/hyprland.lua")
-LUA
+ln -sfn "$REPO/compositor/hyprland.lua" "$HOME/.config/hypr/hyprland.lua"
+printf '%s\n' "$REPO" > "$HOME/.config/hypr/vibeos-repo"
 say "linked Hyprland config -> $REPO/compositor/hyprland.lua"
 Hyprland --verify-config >/dev/null 2>&1 && say "Hyprland config verifies" || say "WARNING: Hyprland --verify-config failed; run it to see why"
 
@@ -39,4 +37,4 @@ else
   say "skipped browser bridge (set EXTENSION_ID to install it)"
 fi
 
-say "done. Log out and back in, or: hyprctl dispatch 'hl.dsp.reload_config()'"
+say "done. Log out and back in, or: hyprctl reload"

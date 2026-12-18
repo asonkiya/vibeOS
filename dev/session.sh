@@ -18,5 +18,5 @@ bash /repo/dev/watch.sh &
 # Restart it so a broken first load is fixed by the next save, not a container restart.
 while :; do
   VIBEOS_POLL_RELOAD=1 qs -p /repo/shell >>/tmp/qs.log 2>&1
-  echo "--- qs exited $?, restarting" >>/tmp/qs.log; sleep 1
+  echo "--- qs exited $?, restarting" >>/tmp/qs.log; sleep 0.2
 done

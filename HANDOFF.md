@@ -128,3 +128,23 @@ The cloud session was skipped: Docker on the Mac runs the same loop locally on a
 - The clock shows UTC because the container has no timezone set.
 
 Next: milestone 3 (launcher/search surface).
+
+## Findings, 2026-12-18 (second session: milestones 3, 4, 6 and Hyprland prep)
+
+Status: milestones 1-4 and 6 done in Docker; 5 (VM) is next. `CLAUDE.md` has the map of the shell and the commands.
+
+- **Launcher (M3).** `shell/launcher/`. Providers (page actions, commands, workspaces, desktop apps) and a fuzzy ranker. `Config.launcherMode` is `bar` (results drop down from the bar's search pill) or `spotlight`. Typing, arrows and Enter tested through `wtype`.
+- **Wheel HUD (M4).** `shell/wheel/`, a port of karabiner-config's Swift wheel: same data shape as `sublayers.json`, same geometry and timing constants, same ring split. One change for Linux: the wheel takes the keyboard itself, so compositor bindings only call `wheel open <layer>`. A held modifier keeps it in the quiet state and its release closes it. A tap runs the item and closes. A key inside the 400 ms hold runs without the wheel ever showing. `_page` is a dynamic layer built from the focused bus surface.
+- **Bus (M6, vibeOS side).** `bus/vibeos-bus` is a separate daemon, not the shell. The shell reloads constantly, and owning the socket would drop every adapter on each reload. The bus replays the last announce and record per surface on connect (this answers INTEROP's "get vs push" question for now) and emits `gone` when a surface's connection drops. Message shapes are unchanged, so `INTEROP.md` was not edited. Its open questions are still open on the adaptive-ui side; propose these answers there. `bus/native-host` is the browser bridge; `bus/test_bus.py` passes on macOS and Linux. Bar, wheel and launcher all act on a mock `chapter` surface end to end.
+- **Live editing.** The launcher and wheel keep their open state across reloads (`PersistentProperties`), so they can be restyled while on screen.
+- **Hyprland cannot run in Docker on a Mac.** Aquamarine needs a DRM render node for its buffer allocator, both for the headless backend and nested in Sway. Hyprland's own CI uses a QEMU VM with virtio-gpu. `HYPRLAND_HEADLESS_ONLY` is read by nothing in 0.57.2. `--verify-config` does work, and it runs the Lua, so `dev/hypr verify` checks `compositor/hyprland.lua` and `dev/hypr probe` reads the API (`research/hyprland-0.57.2-lua-api.md`). Quirk: the first verify in a fresh container segfaults, and `error()` in a probed config segfaults too; the helper works around both.
+- **Dispatch changed.** In 0.55+, dispatch is Lua: `hyprctl dispatch X` runs `return hl.dispatch(X)`. Quickshell's `Hyprland.dispatch` passes its string through, so `HyprlandBackend.qml` now sends `hl.dsp.focus({ workspace = 2 })` and similar. The names are checked against the binary; the runtime behaviour is not.
+- **More Docker dev-box quirks,** all handled in `dev/watch.sh`:
+  1. Directories created on the host aren't watched, so the watcher restarts when the tree changes.
+  2. A file replaced by unlink + create (git checkout) reads as missing for ~0.5 s, so the watcher waits until it's readable.
+  3. After a failed reload, Quickshell 0.3.2 ignores the next IPC reload, so the watcher restarts `qs` cold (~0.4 s).
+  
+  Normal edit-to-visible time is still ~120-150 ms.
+- **`wtype`** drops the first key of every invocation (`dev/vibe type` adds the delay). `-M logo` sets modifier state without sending a Super key event; use `-P Super_L`/`-p Super_L` to simulate holding the key.
+
+Next: the VM (M5). Install Omarchy ARM in Parallels, snapshot, clone the repo, run `./install.sh`, then check what has only been verified statically: Hyprland dispatch from the shell, the layer rules, the wheel's hold/release with a real keyboard, and auto-reload of the Lua config through the symlink.

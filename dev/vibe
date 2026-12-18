@@ -2,6 +2,7 @@
 # Host-side driver for the dev container.
 #   dev/vibe up        start (or restart) headless Sway + Quickshell
 #   dev/vibe shot [f]  screenshot to dev/shots/<f or latest>.png
+#   dev/vibe check [f] after an edit: wait for the reload, print its errors, screenshot
 #   dev/vibe log       Quickshell log
 #   dev/vibe measure [n] edit-to-visible latency, n runs
 #   dev/vibe type ARGS  wtype into the session, e.g. type 'ws 3' -k Return
@@ -20,11 +21,18 @@ case "$1" in
     f="dev/shots/${2:-latest}.png"; mkdir -p dev/shots
     run grim "/repo/$f" && echo "$f" ;;
   log) docker exec "$NAME" cat /tmp/qs.log ;;
+  check)
+    sleep 0.4   # watcher coalesce + reload
+    docker exec "$NAME" cat /tmp/qs.log \
+      | awk '/Reloading configuration|Launching config/ { buf = "" } { buf = buf $0 "\n" } END { printf "%s", buf }' \
+      | grep -E "ERROR|WARN" | grep -vE "I3SOCK|wl_keyboard|locale" || echo "reload clean"
+    f="dev/shots/${2:-latest}.png"; mkdir -p dev/shots
+    run grim "/repo/$f" && echo "$f" ;;
   measure) docker exec "$NAME" sh /repo/dev/measure.sh "${2:-5}" ;;
   # wtype's first key per invocation is lost while the compositor takes its
   # keymap; -s 150 sleeps before it.
   type) shift; run wtype -s 150 "$@" ;;
   x) shift; run "$@" ;;
   down) docker rm -f "$NAME" >/dev/null ;;
-  *) sed -n '2,10p' "$0"; exit 1 ;;
+  *) sed -n '2,11p' "$0"; exit 1 ;;
 esac

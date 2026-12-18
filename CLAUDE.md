@@ -36,7 +36,7 @@ Most customization lives in the shell layer. Keep shell code compositor-agnostic
 
 - **Verify visually.** After a UI change, take a screenshot and look at it before saying it works.
 - **Pin the Hyprland version.** It replaced its config language in 2026 and removed `hyprland.conf` in 0.57. Assume remembered pre-0.55 syntax is wrong. Check names in `research/hyprland-0.57.2-lua-api.md`, syntax in `compositor/reference-default-0.57.2.lua`, and run `dev/hypr verify` after every edit to `compositor/hyprland.lua`.
-- **Dispatch is Lua since 0.55**: `hyprctl dispatch 'hl.dsp.focus({ workspace = 2 })'`, and the same string through Quickshell's `Hyprland.dispatch`. The reload call is `hl.dsp.reload_config()`; there is no `hl.reload_config`.
+- **Dispatch is Lua since 0.55**: `hyprctl dispatch 'hl.dsp.focus({ workspace = 2 })'`, and the same string through Quickshell's `Hyprland.dispatch`. The reload call is `hl.dsp.reload_config()` (dispatched); there is no `hl.reload_config`.
 - **Keep the lock screen out of the live-edit loop.** Quickshell had session-lock crash fixes in three consecutive releases.
 - **Quickshell IPC functions need explicit types**, take at most 10 arguments, and only string/int/bool/real/color. Pass structured data as one JSON string. Don't name one `show`: `qs ipc call T show x` collides with `qs ipc show`.
 - **Small commits.** Git history and VM snapshots are the undo.
@@ -74,7 +74,7 @@ IPC targets (`qs -p shell ipc show`): `dev` (reload, barMode), `launcher` (open/
 
 ## Unverified, check before relying on it
 
-- `hyprctl eval` and runtime plugin loading (the Hyprland wiki was unreadable during research). Confirmed from sources: the `hyprctl` Lua REPL, `hyprctl config full-reload`; confirmed in the 0.57.2 binary: `hl.dsp.reload_config()` (the research's `hl.reload_config()` does not exist).
+- Runtime plugin loading. Per the v0.57.2 source (not run): `hyprctl eval '<lua>'`, `hyprctl repl`, `hyprctl reload` and `hyprctl reload full-reset` exist (there is no `config full-reload`), and the Lua config auto-reloads on save (inotify `IN_CLOSE_WRITE`, follows symlinks; `misc.disable_autoreload`). Whether that catches atomic saves, which broke Quickshell's watch in Docker, is untested.
 - Hyprland at runtime. It cannot run in Docker on a Mac (no DRM render node: Aquamarine finds no allocator, headless or nested in Sway), so `HyprlandBackend.qml`, the key bindings and layer rules have only passed `--verify-config`. Whether the Lua config auto-reloads on save is unknown.
 - Whether Quickshell installs via Nix in a *cloud* session (it does in local Docker on arm64).
 - Edit-to-visible on real Hyprland in the VM. Measured only in Docker (see `HANDOFF.md`).
