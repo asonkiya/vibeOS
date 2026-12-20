@@ -6,10 +6,11 @@ import qs.launcher
 import qs.vibe
 import qs.notify
 import qs.control
+import qs.system
 import Quickshell.Services.UPower
 
-// The bar as a macOS-style menu bar (Config.look "mac"): a menu glyph that
-// opens the vibe HUD and the focused app's name on the left; agent status,
+// The bar as a macOS-style menu bar (Config.look "mac"): the ✦ system menu
+// and the focused app's name on the left; agent status,
 // page actions, search and the clock on the right.
 Item {
   implicitHeight: Theme.barHeight
@@ -49,14 +50,14 @@ Item {
     Rectangle {
       anchors.verticalCenter: parent.verticalCenter
       implicitWidth: 30; implicitHeight: 22; radius: 5
-      color: menu.containsMouse || AgentState.open ? Qt.alpha(Theme.text, 0.12) : "transparent"
+      color: menu.containsMouse || SystemState.menuOpen ? Qt.alpha(Theme.text, 0.12) : "transparent"
       Text {
         anchors.centerIn: parent
         text: "✦"
         color: AgentState.running ? Theme.accent : Theme.text
         font { family: Theme.uiFont; pixelSize: Theme.fontSize + 3 }
       }
-      MouseArea { id: menu; anchors.fill: parent; hoverEnabled: true; onClicked: AgentState.toggle() }
+      MouseArea { id: menu; anchors.fill: parent; hoverEnabled: true; onClicked: SystemState.menuOpen = !SystemState.menuOpen }
     }
     BarText { text: parent.parent.appName; font.weight: Font.Bold }
     SurfaceWidget { anchors.verticalCenter: parent.verticalCenter }

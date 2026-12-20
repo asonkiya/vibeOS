@@ -32,6 +32,7 @@ Singleton {
 
   readonly property int controlWidth: 312
   readonly property int osdMs: 1500
+  readonly property int confirmSeconds: 60
 
   readonly property int notifyWidth: 320
   readonly property int notifyBannerMs: 5000

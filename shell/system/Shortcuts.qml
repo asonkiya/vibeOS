@@ -1,0 +1,94 @@
+import Quickshell
+import Quickshell.Wayland
+import QtQuick
+import qs
+
+// A sheet of the keyboard shortcuts (Super /). Mirrors compositor/hyprland.lua:
+// change both together.
+LazyLoader {
+  active: SystemState.shortcutsOpen
+
+  PanelWindow {
+    id: sheet
+    screen: Quickshell.screens[0]
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    WlrLayershell.namespace: "vibeos-shortcuts"
+    color: Qt.rgba(0, 0, 0, 0.3)
+    MouseArea { anchors.fill: parent; onClicked: SystemState.shortcutsOpen = false }
+
+    readonly property var groups: [
+      ["Everyday", [["Super Space", "Spotlight search"], ["Super Tab", "Switch apps"], ["Super Return", "New terminal"],
+                    ["Super A", "Ask vibe to change the desktop"], ["Super /", "This sheet"]]],
+      ["Windows", [["Super Q", "Close window"], ["Super F", "Full screen"], ["Super V", "Float / tile"],
+                   ["Super H J K L", "Focus left, down, up, right"], ["Super drag", "Move a window"],
+                   ["Super right-drag", "Resize a window"]]],
+      ["Workspaces", [["Super 1 – 9", "Go to workspace"], ["Super Shift 1 – 9", "Move window there"],
+                      ["Super W", "The wheel (hold Super, tap a key)"]]],
+      ["Panels", [["Super C", "Control Center"], ["Super N", "Notification Center"]]],
+    ]
+
+    Rectangle {
+      anchors.centerIn: parent
+      width: 640; height: grid.implicitHeight + 56
+      radius: 16
+      color: Qt.alpha(Theme.base, 0.92)
+      border { color: Qt.alpha(Theme.text, 0.14); width: 1 }
+      focus: true
+      Keys.onPressed: SystemState.shortcutsOpen = false
+      MouseArea { anchors.fill: parent; onClicked: SystemState.shortcutsOpen = false }
+      Text {
+        x: 24; y: 18
+        text: "Keyboard Shortcuts"
+        color: Theme.text
+        font { family: Theme.uiFont; pixelSize: Theme.fontSize + 3; weight: Font.Bold }
+      }
+      Grid {
+        id: grid
+        x: 24; y: 48
+        columns: 2
+        columnSpacing: 28
+        rowSpacing: 16
+        Repeater {
+          model: sheet.groups
+          Column {
+            required property var modelData
+            width: 282
+            spacing: 4
+            Text {
+              text: modelData[0]
+              color: Theme.subtext
+              font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1; weight: Font.DemiBold }
+            }
+            Repeater {
+              model: modelData[1]
+              Item {
+                required property var modelData
+                width: 282; height: 20
+                Text {
+                  text: modelData[1]
+                  color: Theme.text
+                  font { family: Theme.uiFont; pixelSize: Theme.fontSize }
+                }
+                Rectangle {
+                  anchors.right: parent.right
+                  width: keys.implicitWidth + 12; height: 18; radius: 5
+                  color: Qt.alpha(Theme.text, 0.10)
+                  Text {
+                    id: keys
+                    anchors.centerIn: parent
+                    text: modelData[0]
+                    color: Theme.text
+                    font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2; weight: Font.Medium }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

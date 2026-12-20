@@ -8,6 +8,7 @@ import qs.vibe
 import qs.switcher
 import qs.notify
 import qs.control
+import qs.system
 
 ShellRoot {
   // In the Docker dev box Quickshell's per-file watch misses host-side atomic
@@ -30,4 +31,8 @@ ShellRoot {
   NotificationCenter {}
   ControlCenter {}
   Osd {}
+  SystemMenu {}
+  Confirm {}
+  About {}
+  Shortcuts {}
 }
