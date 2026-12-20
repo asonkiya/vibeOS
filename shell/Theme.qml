@@ -30,6 +30,10 @@ Singleton {
   readonly property int switcherPad: 20
   readonly property int switcherDelayMs: 150   // a quicker Super+Tab just flips to the last app
 
+  readonly property int notifyWidth: 344
+  readonly property int notifyBannerMs: 5000
+  readonly property int notifyMaxBanners: 4
+
   readonly property int hudWidth: 440     // the vibe HUD card
   readonly property int hudGap: 10
 

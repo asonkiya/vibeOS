@@ -6,6 +6,7 @@ import qs.launcher
 import qs.wheel
 import qs.vibe
 import qs.switcher
+import qs.notify
 
 ShellRoot {
   // In the Docker dev box Quickshell's per-file watch misses host-side atomic
@@ -24,4 +25,6 @@ ShellRoot {
   Wheel {}
   Hud {}
   Switcher {}
+  Banners {}
+  NotificationCenter {}
 }
