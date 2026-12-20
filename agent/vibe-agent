@@ -183,6 +183,7 @@ def undo(sha):
         subprocess.run(["git", "-C", REPO, "revert", "--abort"], capture_output=True)
         emit(t="error", text="Couldn't undo " + sha[:7] + ": " + (r.stderr or r.stdout).strip()[-300:])
     else:
+        reload_shell()
         emit(t="undo", sha=sha[:7], subject=git("log", "-1", "--format=%s", sha).strip())
 
 
