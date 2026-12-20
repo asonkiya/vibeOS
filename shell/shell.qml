@@ -10,6 +10,7 @@ import qs.notify
 import qs.control
 import qs.system
 import qs.compositor
+import qs.overview
 
 ShellRoot {
   // In the Docker dev box Quickshell's per-file watch misses host-side atomic
@@ -38,4 +39,5 @@ ShellRoot {
   Confirm {}
   About {}
   Shortcuts {}
+  MissionControl {}
 }

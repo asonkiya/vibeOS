@@ -162,7 +162,7 @@ hl.layer_rule({ name = "vibeos-notifications", match = { namespace = "^vibeos-no
 hl.layer_rule({ name = "vibeos-center", match = { namespace = "^vibeos-center$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ name = "vibeos-control", match = { namespace = "^vibeos-control$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ name = "vibeos-osd", match = { namespace = "^vibeos-osd$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
-for _, ns in ipairs({ "menu", "about", "confirm", "shortcuts" }) do
+for _, ns in ipairs({ "menu", "about", "confirm", "shortcuts", "overview" }) do
     hl.layer_rule({ name = "vibeos-" .. ns, match = { namespace = "^vibeos-" .. ns .. "$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 end
 hl.layer_rule({ name = "vibeos-dock", match = { namespace = "^vibeos-dock$" }, blur = true, ignore_alpha = 0.1 })
@@ -175,6 +175,7 @@ hl.bind(mod .. " + W",      hl.dsp.exec_cmd(qs .. " ipc call wheel open _top"))
 hl.bind(mod .. " + A",      hl.dsp.exec_cmd(qs .. " ipc call vibe toggle"))
 hl.bind(mod .. " + N",      hl.dsp.exec_cmd(qs .. " ipc call notifications toggleCenter"))
 hl.bind(mod .. " + C",      hl.dsp.exec_cmd(qs .. " ipc call control toggle"))
+hl.bind(mod .. " + UP",     hl.dsp.exec_cmd(qs .. " ipc call overview toggle"))
 hl.bind(mod .. " + SLASH",  hl.dsp.exec_cmd(qs .. " ipc call system shortcuts"))
 hl.bind(mod .. " + SHIFT + Q", hl.dsp.exec_cmd(qs .. " ipc call system ask logout"))
 
