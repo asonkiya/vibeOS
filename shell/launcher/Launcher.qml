@@ -21,7 +21,10 @@ LazyLoader {
     color: "transparent"
 
     readonly property bool spotlight: Config.launcherMode === "spotlight"
-    readonly property var results: Fuzzy.rank(Providers.all, field.text, 8)
+    // Whatever was typed can also go to the vibe agent, as the last result.
+    readonly property var results: field.text.trim()
+      ? [...Fuzzy.rank(Providers.all, field.text, 7), Providers.ask(field.text)]
+      : Fuzzy.rank(Providers.all, field.text, 8)
     property int selected: 0
     onResultsChanged: selected = 0
 

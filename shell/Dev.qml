@@ -10,9 +10,11 @@ Scope {
     function barMode(): string { return Config.barMode; }
   }
 
-  // Keep the failure popup, drop the success one: it covers screenshots.
+  // No reload popups: success would cover screenshots, and the vibe HUD
+  // shows failures (shell error in the bar, the cause and a fix in the HUD).
   Connections {
     target: Quickshell
     function onReloadCompleted() { Quickshell.inhibitReloadPopup(); }
+    function onReloadFailed() { Quickshell.inhibitReloadPopup(); }
   }
 }

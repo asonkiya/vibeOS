@@ -27,6 +27,8 @@ Item {
   Row {
     id: right
     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-    Clock {}
+    spacing: 12
+    AgentIndicator { anchors.verticalCenter: parent.verticalCenter }
+    Clock { anchors.verticalCenter: parent.verticalCenter }
   }
 }

@@ -1,0 +1,141 @@
+import Quickshell
+import Quickshell.Wayland
+import QtQuick
+import qs
+
+// The vibe HUD: ask for a change to the desktop, watch the agent make it,
+// undo any change. A card on the right edge under the bar. Super+A.
+LazyLoader {
+  active: AgentState.open
+
+  PanelWindow {
+    id: win
+    screen: Quickshell.screens[0]
+    anchors { top: true; right: true; bottom: true }
+    implicitWidth: Theme.hudWidth + 2 * Theme.hudGap
+    exclusionMode: ExclusionMode.Normal
+    exclusiveZone: 0                      // float over windows, below the bar
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    WlrLayershell.namespace: "vibeos-hud"
+    color: "transparent"
+
+    Rectangle {
+      id: card
+      anchors { fill: parent; margins: Theme.hudGap }
+      radius: Theme.radius + 4
+      color: Theme.base
+      border { color: AgentState.running ? Theme.accent : Theme.overlay; width: 1 }
+      Behavior on border.color { ColorAnimation { duration: 200 } }
+
+      // Header: title, what the agent is doing, tabs, new thread, close.
+      Item {
+        id: header
+        anchors { top: parent.top; left: parent.left; right: parent.right; margins: 14 }
+        height: 28
+        Row {
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 10
+          Text {
+            text: "✦ vibe"
+            color: Theme.accent
+            font { family: Theme.font; pixelSize: Theme.fontSize + 2; bold: true }
+          }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: AgentState.running ? AgentState.status : (AgentState.reloadError ? "shell error" : "ready")
+            color: AgentState.reloadError && !AgentState.running ? Theme.urgent : Theme.subtext
+            font { family: Theme.font; pixelSize: Theme.fontSize - 2 }
+          }
+        }
+        Row {
+          anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+          spacing: 4
+          HudButton { label: "Thread"; on: AgentState.tab === "thread"; onClicked: AgentState.tab = "thread" }
+          HudButton { label: "Changes"; on: AgentState.tab === "changes"; onClicked: { AgentState.tab = "changes"; AgentState.refresh(); } }
+          HudButton { label: "New"; enabled: !AgentState.running; onClicked: AgentState.newThread() }
+          HudButton { label: "✕"; onClicked: AgentState.open = false }
+        }
+      }
+
+      // A failed reload: the edit on screen isn't the edit on disk.
+      Rectangle {
+        id: banner
+        visible: AgentState.reloadError !== ""
+        anchors { top: header.bottom; left: parent.left; right: parent.right; margins: 12; topMargin: 10 }
+        height: visible ? bannerCol.implicitHeight + 16 : 0
+        radius: Theme.radius
+        color: Qt.alpha(Theme.urgent, 0.12)
+        border { color: Qt.alpha(Theme.urgent, 0.5); width: 1 }
+        Column {
+          id: bannerCol
+          x: 10; y: 8; width: parent.width - 20; spacing: 6
+          Text {
+            width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight
+            text: "The last edit didn't load; you're seeing the version before it.\n" + AgentState.reloadCause
+            color: Theme.text
+            font { family: Theme.font; pixelSize: Theme.fontSize - 2 }
+          }
+          Row {
+            spacing: 6
+            HudButton { label: "Fix it"; on: true; enabled: !AgentState.running; onClicked: AgentState.fix() }
+            HudButton { visible: AgentState.undoable !== ""; label: `Undo ${AgentState.undoable}`; onClicked: AgentState.undoLast() }
+          }
+        }
+      }
+
+      Item {
+        id: body
+        anchors { top: banner.visible ? banner.bottom : header.bottom; bottom: input.top
+                  left: parent.left; right: parent.right; margins: 12; topMargin: 10 }
+        clip: true
+
+        Thread { anchors.fill: parent; visible: AgentState.tab === "thread" }
+        Changes { anchors.fill: parent; visible: AgentState.tab === "changes" }
+      }
+
+      // The prompt. Enter sends; the draft survives reloads.
+      Rectangle {
+        id: input
+        anchors { bottom: hint.top; left: parent.left; right: parent.right; margins: 12; bottomMargin: 6 }
+        height: Math.min(field.contentHeight, 140) + 22
+        radius: Theme.radius
+        color: Theme.surface
+        border { color: field.activeFocus ? Qt.alpha(Theme.accent, 0.6) : "transparent"; width: 1 }
+        TextInput {
+          id: field
+          anchors { fill: parent; margins: 11 }
+          text: AgentState.draft
+          onTextChanged: AgentState.draft = text
+          focus: true
+          wrapMode: TextInput.Wrap
+          readOnly: AgentState.running
+          color: Theme.text
+          selectionColor: Theme.accent
+          font { family: Theme.font; pixelSize: Theme.fontSize }
+          Text {
+            visible: !parent.text
+            text: AgentState.running ? "Working…" : "Change anything about this desktop"
+            color: Theme.subtext
+            font: parent.font
+          }
+          Keys.onPressed: e => {
+            if (e.key === Qt.Key_Escape) AgentState.open = false;
+            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && !(e.modifiers & Qt.ShiftModifier)) AgentState.ask(text);
+            else if (e.key === Qt.Key_Tab) AgentState.tab = AgentState.tab === "thread" ? "changes" : "thread";
+            else return;
+            e.accepted = true;
+          }
+        }
+      }
+      Text {
+        id: hint
+        anchors { bottom: parent.bottom; left: parent.left; right: parent.right; margins: 14; bottomMargin: 10 }
+        text: "Enter send · Tab changes · Esc close · every change is one undo"
+        color: Theme.overlay
+        elide: Text.ElideRight
+        font { family: Theme.font; pixelSize: Theme.fontSize - 4 }
+      }
+    }
+  }
+}

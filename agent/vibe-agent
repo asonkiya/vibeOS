@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""The agent behind the vibe HUD: Claude Code, headless, editing this repo.
+
+  vibe-agent ask PROMPT   run one request; continues the current thread
+  vibe-agent new          start a new thread (clears the feed)
+  vibe-agent log [n]      recent commits as JSON, for the HUD's change list
+  vibe-agent undo SHA     revert one commit
+  vibe-agent touch        make sure the feed file exists
+
+Everything a run does is appended to the feed, one JSON event per line, at
+$XDG_RUNTIME_DIR/vibeos/agent.jsonl. The shell watches that file instead of
+the process: the agent edits the shell, the shell reloads, and a reload must
+not kill the run. Events: ask, tool, say, done, error, undo, new.
+
+Each finished run commits the files it touched ("vibe: <prompt>"), so every
+change is one revertable commit. VIBEOS_AGENT_FAKE=1 replays a canned run
+without Claude, for working on the HUD; =edit also appends a comment to
+shell/Theme.qml, to exercise commit and undo.
+"""
+import json, os, shutil, subprocess, sys, time
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "vibeos")
+FEED = os.path.join(RUN, "agent.jsonl")
+SESSION = os.path.join(RUN, "agent-session")
+LOCK = os.path.join(RUN, "agent.pid")
+
+TOOLS = "Read,Edit,Write,Glob,Grep,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(qs:*),Bash(hyprctl:*)"
+SYSTEM = """You are changing the vibeOS desktop the user is looking at, from its built-in HUD.
+The working directory is the vibeOS repo; CLAUDE.md maps it. Shell files (shell/) and
+compositor/hyprland.lua reload on save: never restart anything. Make the change directly,
+keep it small, and don't commit (the HUD commits each run). Never touch the lock screen.
+Finish with one or two plain sentences saying what changed."""
+
+
+def emit(**ev):
+    ev["at"] = time.time()
+    with open(FEED, "a") as f:
+        f.write(json.dumps(ev) + "\n")
+
+
+def git(*args, check=True):
+    return subprocess.run(["git", "-C", REPO, *args], capture_output=True, text=True, check=check).stdout
+
+
+def claude_bin():
+    return shutil.which("claude") or next(
+        (p for p in [os.path.expanduser("~/.local/bin/claude")] if os.path.exists(p)), None)
+
+
+def describe(name, inp):
+    """A tool call as (verb, what) for the feed."""
+    path = inp.get("file_path") or inp.get("path") or ""
+    if path.startswith(REPO + "/"):
+        path = path[len(REPO) + 1:]
+    if name in ("Edit", "Write", "MultiEdit"):
+        return "edit", path
+    if name == "Read":
+        return "read", path
+    if name in ("Glob", "Grep"):
+        return "search", inp.get("pattern", "")
+    if name == "Bash":
+        return "run", inp.get("command", "")[:80]
+    return name.lower(), path
+
+
+def run_claude(prompt):
+    """Stream one Claude Code run into the feed. Returns (ok, files, text)."""
+    exe = claude_bin()
+    if not exe:
+        raise RuntimeError("Claude Code isn't installed here (claude.ai/install.sh), or isn't signed in.")
+    cmd = [exe, "-p", "--output-format", "stream-json", "--verbose",
+           "--permission-mode", "acceptEdits", "--allowedTools", TOOLS,
+           "--append-system-prompt", SYSTEM]
+    if os.path.exists(SESSION):
+        cmd += ["--resume", open(SESSION).read().strip()]
+    p = subprocess.Popen(cmd, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True)
+    p.stdin.write(prompt); p.stdin.close()
+    files, text, ok = [], "", False
+    for line in p.stdout:
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("type") == "system" and m.get("session_id"):
+            open(SESSION, "w").write(m["session_id"])
+        elif m.get("type") == "assistant":
+            for c in m.get("message", {}).get("content", []):
+                if c.get("type") == "tool_use":
+                    verb, what = describe(c.get("name", ""), c.get("input", {}))
+                    emit(t="tool", verb=verb, what=what)
+                    if verb == "edit" and what and what not in files:
+                        files.append(what)
+                elif c.get("type") == "text" and c.get("text", "").strip():
+                    emit(t="say", text=c["text"].strip())
+        elif m.get("type") == "result":
+            ok, text = not m.get("is_error"), m.get("result", "")
+    err = p.stderr.read()
+    if p.wait() != 0 and not ok:
+        raise RuntimeError((err or text or f"claude exited {p.returncode}").strip()[-400:])
+    return ok, files, text
+
+
+def run_fake(prompt):
+    steps = [("tool", "read", "CLAUDE.md"), ("tool", "read", "shell/Theme.qml"),
+             ("say", "Making the accent warmer."), ("tool", "edit", "shell/Theme.qml")]
+    for kind, a, *b in steps:
+        time.sleep(0.8)
+        emit(t="tool", verb=a, what=b[0]) if kind == "tool" else emit(t="say", text=a)
+    time.sleep(0.8)
+    if os.environ.get("VIBEOS_AGENT_FAKE") == "edit":
+        with open(os.path.join(REPO, "shell/Theme.qml"), "a") as f:
+            f.write(f"// fake vibe edit {time.time():.0f}\n")
+        return True, ["shell/Theme.qml"], "Added a comment to Theme.qml (fake run)."
+    return True, [], "Changed the accent to a warmer peach (fake run: nothing was edited)."
+
+
+def ask(prompt):
+    if os.path.exists(LOCK):
+        try:
+            os.kill(int(open(LOCK).read()), 0)
+            emit(t="error", text="A run is already going.", busy=True)
+            return
+        except (OSError, ValueError):
+            pass
+    open(LOCK, "w").write(str(os.getpid()))
+    emit(t="ask", text=prompt)
+    try:
+        fake = os.environ.get("VIBEOS_AGENT_FAKE") in ("1", "edit")
+        ok, files, text = (run_fake if fake else run_claude)(prompt)
+        # Commit only the files the agent edited or wrote, never the owner's other work.
+        changed = git("status", "--porcelain", "--", *files).splitlines() if files else []
+        sha = None
+        if changed:
+            git("add", "--", *files)
+            subject = "vibe: " + " ".join(prompt.split())[:60]
+            git("commit", "-q", "-m", subject, "-m", prompt)
+            sha = git("rev-parse", "--short", "HEAD").strip()
+        emit(t="done", ok=ok, text=text, commit=sha, files=files)
+    except Exception as e:
+        emit(t="error", text=str(e))
+    finally:
+        os.remove(LOCK)
+
+
+def log(n=15):
+    out = git("log", f"-n{n}", "--format=%H%x1f%h%x1f%s%x1f%cr%x1f%b%x1e")
+    rows, reverted = [], set()
+    for rec in filter(None, (r.strip("\n") for r in out.split("\x1e"))):
+        full, short, subject, when, body = (rec.split("\x1f") + [""] * 5)[:5]
+        if subject.startswith('Revert "'):
+            reverted.update(w.rstrip(".") for w in body.split() if len(w.rstrip(".")) == 40)
+        rows.append({"sha": full, "short": short, "subject": subject, "when": when,
+                     "vibe": subject.startswith("vibe: "), "revert": subject.startswith('Revert "')})
+    for r in rows:
+        r["reverted"] = r["sha"] in reverted
+    print(json.dumps(rows))
+
+
+def undo(sha):
+    r = subprocess.run(["git", "-C", REPO, "revert", "--no-edit", sha], capture_output=True, text=True)
+    if r.returncode != 0:
+        subprocess.run(["git", "-C", REPO, "revert", "--abort"], capture_output=True)
+        emit(t="error", text="Couldn't undo " + sha[:7] + ": " + (r.stderr or r.stdout).strip()[-300:])
+    else:
+        emit(t="undo", sha=sha[:7], subject=git("log", "-1", "--format=%s", sha).strip())
+
+
+def main():
+    os.makedirs(RUN, exist_ok=True)
+    cmd, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
+    if cmd == "ask" and args:
+        ask(" ".join(args))
+    elif cmd == "new":
+        open(FEED, "w").close()
+        if os.path.exists(SESSION):
+            os.remove(SESSION)
+    elif cmd == "log":
+        log(int(args[0]) if args else 15)
+    elif cmd == "undo" and args:
+        undo(args[0])
+    elif cmd == "touch":
+        open(FEED, "a").close()
+    else:
+        print(__doc__.strip()); sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

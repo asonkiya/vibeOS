@@ -16,6 +16,9 @@ Singleton {
   readonly property int barHeight: 32
   readonly property int radius: 10
 
+  readonly property int hudWidth: 440     // the vibe HUD card
+  readonly property int hudGap: 10
+
   readonly property int searchWidth: 420
   readonly property int searchHeight: 24
   // Where the launcher's field sits so it lands exactly on the bar's pill.

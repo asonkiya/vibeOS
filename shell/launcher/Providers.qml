@@ -3,6 +3,7 @@ import Quickshell
 import QtQuick
 import qs.compositor
 import qs.bus
+import qs.vibe
 
 // Everything the launcher can find. An item is
 //   { title, subtitle, tag, run: function }
@@ -30,6 +31,12 @@ Singleton {
     { title: "Reload shell", subtitle: "re-read every QML file", tag: "shell",
       run: () => Quickshell.reload(false) },
   ]
+
+  // The launcher's last result: hand the query to the vibe HUD's agent.
+  function ask(text) {
+    return { title: `Ask vibe: ${text}`, subtitle: "change the desktop", tag: "vibe",
+             run: () => { AgentState.ask(text); AgentState.open = true; } };
+  }
 
   readonly property var all: [...page, ...commands, ...workspaces, ...apps]
 }
