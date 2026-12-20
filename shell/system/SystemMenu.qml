@@ -40,6 +40,8 @@ LazyLoader {
         MenuItem { label: "Restart…"; onTriggered: SystemState.request("restart") }
         MenuItem { label: "Shut Down…"; onTriggered: SystemState.request("shutdown") }
         MenuSeparator {}
+        MenuItem { label: "Lock Screen"; shortcut: "Super Ctrl Q"
+                   onTriggered: { SystemState.menuOpen = false; Quickshell.execDetached([Quickshell.shellDir + "/../compositor/lock.sh"]); } }
         MenuItem { label: "Log Out…"; shortcut: "Super Shift Q"; onTriggered: SystemState.request("logout") }
       }
     }

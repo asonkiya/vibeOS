@@ -82,6 +82,9 @@ hl.config({
     misc = {
         force_default_wallpaper = 0,
         disable_hyprland_logo = true,
+        -- If the lock screen dies, a new one can take over the locked session
+        -- (compositor/lock.sh again) instead of leaving it stuck.
+        allow_session_lock_restore = true,
     },
     input = {
         kb_layout = "us",
@@ -179,6 +182,7 @@ hl.bind(mod .. " + C",      hl.dsp.exec_cmd(qs .. " ipc call control toggle"))
 hl.bind(mod .. " + SHIFT + S", hl.dsp.exec_cmd(repo .. "/compositor/screenshot.sh region"))
 hl.bind("PRINT",               hl.dsp.exec_cmd(repo .. "/compositor/screenshot.sh region"))
 hl.bind(mod .. " + PRINT",     hl.dsp.exec_cmd(repo .. "/compositor/screenshot.sh screen"))
+hl.bind(mod .. " + CTRL + Q", hl.dsp.exec_cmd(repo .. "/compositor/lock.sh"))
 hl.bind(mod .. " + UP",     hl.dsp.exec_cmd(qs .. " ipc call overview toggle"))
 hl.bind(mod .. " + SLASH",  hl.dsp.exec_cmd(qs .. " ipc call system shortcuts"))
 hl.bind(mod .. " + SHIFT + Q", hl.dsp.exec_cmd(qs .. " ipc call system ask logout"))
