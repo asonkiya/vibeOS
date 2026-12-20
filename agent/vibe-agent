@@ -25,11 +25,12 @@ FEED = os.path.join(RUN, "agent.jsonl")
 SESSION = os.path.join(RUN, "agent-session")
 LOCK = os.path.join(RUN, "agent.pid")
 
-TOOLS = "Read,Edit,Write,Glob,Grep,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(qs:*),Bash(hyprctl:*)"
+TOOLS = "Read,Edit,Write,Glob,Grep,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(qs:*),Bash(hyprctl:*),Bash(grim:*)"
 SYSTEM = """You are changing the vibeOS desktop the user is looking at, from its built-in HUD.
 The working directory is the vibeOS repo; CLAUDE.md maps it. Shell files (shell/) and
 compositor/hyprland.lua reload on save: never restart anything. Make the change directly,
 keep it small, and don't commit (the HUD commits each run). Never touch the lock screen.
+To see the result, `grim /tmp/vibe.png` and Read the image; check visible changes this way.
 Finish with one or two plain sentences saying what changed."""
 
 
@@ -64,6 +65,13 @@ def describe(name, inp):
     return name.lower(), path
 
 
+def reload_shell():
+    """Quickshell's file watch misses Claude Code's saves (it replaces the file),
+    so the agent asks for the reload itself, after each edit to shell/."""
+    subprocess.Popen(["qs", "-p", os.path.join(REPO, "shell"), "ipc", "call", "dev", "reload"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def run_claude(prompt):
     """Stream one Claude Code run into the feed. Returns (ok, files, text)."""
     exe = claude_bin()
@@ -77,7 +85,8 @@ def run_claude(prompt):
     p = subprocess.Popen(cmd, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True)
     p.stdin.write(prompt); p.stdin.close()
-    files, text, ok = [], "", False
+    files, text, ok, said = [], "", False, ""
+    shell_edits = set()     # tool_use ids of edits to shell/, reloaded once they land
     for line in p.stdout:
         try:
             m = json.loads(line)
@@ -92,10 +101,20 @@ def run_claude(prompt):
                     emit(t="tool", verb=verb, what=what)
                     if verb == "edit" and what and what not in files:
                         files.append(what)
+                    if verb == "edit" and what.startswith("shell/"):
+                        shell_edits.add(c.get("id"))
                 elif c.get("type") == "text" and c.get("text", "").strip():
-                    emit(t="say", text=c["text"].strip())
+                    said = c["text"].strip()
+                    emit(t="say", text=said)
+        elif m.get("type") == "user":
+            content = m.get("message", {}).get("content", [])
+            if isinstance(content, list) and any(
+                    c.get("type") == "tool_result" and c.get("tool_use_id") in shell_edits for c in content):
+                reload_shell()
         elif m.get("type") == "result":
             ok, text = not m.get("is_error"), m.get("result", "")
+            if text.strip() == said:     # the closing message, already in the feed
+                text = ""
     err = p.stderr.read()
     if p.wait() != 0 and not ok:
         raise RuntimeError((err or text or f"claude exited {p.returncode}").strip()[-400:])
