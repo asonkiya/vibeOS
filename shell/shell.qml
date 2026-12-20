@@ -9,6 +9,7 @@ import qs.switcher
 import qs.notify
 import qs.control
 import qs.system
+import qs.compositor
 
 ShellRoot {
   // In the Docker dev box Quickshell's per-file watch misses host-side atomic
@@ -16,6 +17,8 @@ ShellRoot {
   settings.watchFiles: Quickshell.env("VIBEOS_POLL_RELOAD") !== "1"
 
   Dev {}
+  // Singletons load when first used; these only answer IPC, so use them here.
+  readonly property var ipcOnly: [Snap, Media]
 
   Wallpaper {}
   Dock {}

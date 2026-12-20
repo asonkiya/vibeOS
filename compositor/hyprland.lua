@@ -241,6 +241,13 @@ hl.on("input.keyboard.key", function(code, _, state)
     if submap == "vibeos-wheel" then hl.exec_cmd(qs .. " ipc call wheel release") end
 end)
 
+-- Window tiling, macOS-style (the shell's Snap does the geometry): Super+Ctrl
+-- with arrows for halves, U I J K for quarters, F fill, C centre, R restore.
+for key, where in pairs({ LEFT = "left", RIGHT = "right", UP = "top", DOWN = "bottom",
+                          U = "tl", I = "tr", J = "bl", K = "br", F = "fill", C = "center", R = "restore" }) do
+    hl.bind(mod .. " + CTRL + " .. key, hl.dsp.exec_cmd(qs .. " ipc call windows snap " .. where))
+end
+
 for key, dir in pairs({ H = "left", J = "down", K = "up", L = "right" }) do
     hl.bind(mod .. " + " .. key, hl.dsp.focus({ direction = dir }))
 end

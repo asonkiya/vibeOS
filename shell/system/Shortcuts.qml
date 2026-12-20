@@ -23,6 +23,8 @@ LazyLoader {
       ["Everyday", [["Super Space", "Spotlight search"], ["Super Tab", "Switch apps"], ["Super Return", "New terminal"],
                     ["Super A", "Ask vibe to change the desktop"], ["Super /", "This sheet"]]],
       ["Windows", [["Super Q", "Close window"], ["Super F", "Full screen"], ["Super V", "Float / tile"],
+                   ["Super Ctrl ← → ↑ ↓", "Snap to a half"], ["Super Ctrl U I J K", "Snap to a quarter"],
+                   ["Super Ctrl F / C / R", "Fill, centre, restore"],
                    ["Super H J K L", "Focus left, down, up, right"], ["Super drag", "Move a window"],
                    ["Super right-drag", "Resize a window"]]],
       ["Workspaces", [["Super 1 – 9", "Go to workspace"], ["Super Shift 1 – 9", "Move window there"],
