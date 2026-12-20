@@ -11,7 +11,9 @@
 #   vm/vm type TEXT             type text into the focused surface (wtype)
 #   vm/vm ipc TARGET FN [ARG..] qs ipc call against ~/vibeOS/shell
 #   vm/vm sh 'CMD'              run CMD in the VM inside the Wayland/Hyprland session env
-#   vm/vm sync                  ship this repo's master to the VM (bundle + fast-forward)
+#   vm/vm push                  copy the working tree's shell/ compositor/ agent/ to the VM (try an edit)
+#   vm/vm sync                  ship this repo's master to the VM (bundle + fast-forward); uncommitted
+#                               changes there are stashed first (git stash list in the VM)
 #
 # Env: VM (vibeos), VMHOST (ahriman@10.211.55.9).
 set -e
@@ -66,11 +68,14 @@ case "$cmd" in
   type) sh_ "wtype -s 120 $(printf '%q' "$*")" ;;
   ipc) sh_ "qs -p ~/vibeOS/shell ipc call $*" ;;
   sh) sh_ "$*" ;;
+  push)
+    rsync -a shell compositor agent "$HOST:vibeOS/"
+    sh_ "qs -p ~/vibeOS/shell ipc call dev reload" >/dev/null 2>&1 || true ;;
   sync)
     b=$(mktemp -d)/vibeOS.bundle
     git bundle create -q "$b" master
     scp -q "$b" "$HOST:/tmp/vibeOS.bundle"
-    ssh "$HOST" 'cd ~/vibeOS && git pull -q --ff-only /tmp/vibeOS.bundle master && git log --oneline -1'
+    ssh "$HOST" 'cd ~/vibeOS && { git diff --quiet || git stash push -q -m "vm/vm sync $(date +%F-%T)"; } && git pull -q --ff-only /tmp/vibeOS.bundle master && git log --oneline -1'
     rm -rf "$(dirname "$b")"
     # Quickshell misses files replaced by git; ask for the reload.
     sh_ "qs -p ~/vibeOS/shell ipc call dev reload" >/dev/null 2>&1 || true ;;

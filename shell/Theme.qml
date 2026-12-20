@@ -23,7 +23,8 @@ Singleton {
   readonly property int dockIcon: 48
   readonly property int dockPad: 8
   readonly property int dockGap: 8           // between the dock and the screen edge
-  readonly property real dockMagnify: 1.4
+  readonly property real dockMagnify: 1.5
+  readonly property real dockMagnifyReach: 2.5   // icons either side that grow too
 
   readonly property int hudWidth: 440     // the vibe HUD card
   readonly property int hudGap: 10

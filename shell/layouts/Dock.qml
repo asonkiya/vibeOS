@@ -23,7 +23,13 @@ Variants {
     exclusiveZone: shelf.height + Theme.dockGap
     WlrLayershell.namespace: "vibeos-dock"
     color: "transparent"
-    mask: Region { item: shelf }
+    // Clicks reach the shelf and, while magnified, the icons above it.
+    mask: Region { item: hit }
+    Item {
+      id: hit
+      anchors { bottom: shelf.bottom; horizontalCenter: shelf.horizontalCenter }
+      width: shelf.width; height: shelf.height + (win.hoverPos >= 0 ? Theme.dockIcon * (Theme.dockMagnify - 1) + 4 : 0)
+    }
 
     readonly property var toplevels: ToplevelManager.toplevels.values
     function key(s) { return (s || "").toLowerCase(); }
@@ -42,7 +48,19 @@ Variants {
       }
       return [...pinned, ...extra];
     }
-    property int hovered: -1
+    // Where the pointer is, in icon units (2.5 = middle of the third icon); -1 when away.
+    // Each icon's magnification falls off smoothly with its distance from it.
+    property real hoverPos: -1
+    readonly property int hovered: hoverPos < 0 ? -1 : Math.floor(hoverPos)
+    function zoomAt(i) {
+      if (hoverPos < 0) return 1;
+      const d = Math.abs(i + 0.5 - hoverPos) / Theme.dockMagnifyReach;
+      return 1 + (Theme.dockMagnify - 1) * (d >= 1 ? 0 : (Math.cos(d * Math.PI) + 1) / 2);
+    }
+
+    // Leaving one icon for the next passes through the gap between them;
+    // only shrink back if the pointer doesn't land on another icon.
+    Timer { id: leave; interval: 60; onTriggered: win.hoverPos = -1 }
 
     function open(it) {
       const ws = windowsOf(it);
@@ -72,11 +90,11 @@ Variants {
             required property var modelData
             required property int index
             readonly property int running: win.windowsOf(modelData).length
-            // macOS magnification: the hovered icon most, its neighbours a little.
-            readonly property real zoom: win.hovered < 0 ? 1
-              : [Theme.dockMagnify, 1 + (Theme.dockMagnify - 1) / 2.5][Math.abs(index - win.hovered)] || 1
-            width: Theme.dockIcon
+            // Magnified icons take more room, pushing their neighbours aside.
+            readonly property real zoom: win.zoomAt(index)
+            width: Theme.dockIcon * zoom
             height: Theme.dockIcon
+            Behavior on width { enabled: win.hoverPos < 0; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
             // A thin divider before the first running-but-unpinned app.
             Rectangle {
@@ -87,10 +105,8 @@ Variants {
             }
 
             Item {
-              anchors.fill: parent
-              transformOrigin: Item.Bottom
-              scale: cell.zoom
-              Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
+              anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
+              width: parent.width; height: width
 
               IconImage {
                 id: icon
@@ -123,8 +139,8 @@ Variants {
 
             // Name above the magnified icon.
             Rectangle {
-              visible: win.hovered === cell.index
-              anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.top; bottomMargin: Theme.dockIcon * (cell.zoom - 1) + 10 }
+              visible: tip.containsMouse
+              anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.top; bottomMargin: parent.width - parent.height + 10 }
               width: label.implicitWidth + 16; height: label.implicitHeight + 8
               radius: 6
               color: Qt.alpha(Theme.base, 0.9)
@@ -139,10 +155,12 @@ Variants {
             }
 
             MouseArea {
-              anchors.fill: parent
+              id: tip
+              anchors { fill: parent; topMargin: -(parent.width - parent.height) }
               hoverEnabled: true
-              onEntered: win.hovered = cell.index
-              onExited: if (win.hovered === cell.index) win.hovered = -1
+              onPositionChanged: mouse => win.hoverPos = cell.index + mouse.x / width
+              onExited: if (win.hovered === cell.index) leave.restart()
+              onEntered: leave.stop()
               onClicked: win.open(cell.modelData)
             }
           }
