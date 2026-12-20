@@ -31,8 +31,30 @@ hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" 
 local localcfg = home .. "/.config/hypr/local.lua"
 if io.open(localcfg) then dofile(localcfg) end
 
--- The bus first (the shell retries until it appears), then the shell.
+-- The session environment apps expect (what Omarchy's envs.lua sets, since
+-- this file replaces Omarchy's config): Wayland everywhere, cursor size, a
+-- desktop name screen sharing recognises, Omarchy's commands on PATH.
+hl.env("XCURSOR_SIZE", "24")
+hl.env("HYPRCURSOR_SIZE", "24")
+hl.env("GDK_BACKEND", "wayland,x11,*")
+hl.env("QT_QPA_PLATFORM", "wayland;xcb")
+hl.env("MOZ_ENABLE_WAYLAND", "1")
+hl.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
+hl.env("OZONE_PLATFORM", "wayland")
+hl.env("XDG_SESSION_TYPE", "wayland")
+hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
+hl.env("XDG_SESSION_DESKTOP", "Hyprland")
+local omarchy = os.getenv("OMARCHY_PATH") or "/usr/share/omarchy"
+if io.open(omarchy .. "/bin") then
+    hl.env("OMARCHY_PATH", omarchy)
+    hl.env("PATH", omarchy .. "/bin:" .. (os.getenv("PATH") or "/usr/local/bin:/usr/bin"))
+end
+
+-- Session services first (D-Bus activation needs the environment, or apps
+-- start slowly and portals fail), then the bus (the shell retries until it
+-- appears), then the shell.
 hl.on("hyprland.start", function()
+    hl.exec_cmd("dbus-update-activation-environment --systemd --all")
     hl.exec_cmd(repo .. "/bus/vibeos-bus serve")
     hl.exec_cmd(qs)
 end)
@@ -65,7 +87,16 @@ hl.config({
         kb_layout = "us",
         follow_mouse = 1,
     },
+    xwayland = { force_zero_scaling = true },
+    ecosystem = { no_update_news = true, no_donation_nag = true },
 })
+
+-- Apps don't get to maximize themselves; XWayland's untitled floating helper
+-- windows (drag icons and the like) must not steal focus.
+hl.window_rule({ name = "vibeos-no-self-maximize", match = { class = ".*" }, suppress_event = "maximize" })
+hl.window_rule({ name = "vibeos-xwayland-drags",
+                 match = { class = "^$", title = "^$", xwayland = true, float = true, fullscreen = false, pin = false },
+                 no_focus = true })
 
 -- Windows open, move and close with a little motion (the reference config's curves).
 hl.curve("easeOutQuint", { type = "bezier", points = { {0.23, 1}, {0.32, 1} } })
