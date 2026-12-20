@@ -96,9 +96,12 @@ hl.config({
     ecosystem = { no_update_news = true, no_donation_nag = true },
 })
 
--- Apps don't get to maximize themselves; XWayland's untitled floating helper
--- windows (drag icons and the like) must not steal focus.
-hl.window_rule({ name = "vibeos-no-self-maximize", match = { class = ".*" }, suppress_event = "maximize" })
+-- Tiling: apps don't get to maximize themselves (the layout decides). The
+-- desktop style lets them (the green button). XWayland's untitled floating
+-- helper windows (drag icons and the like) must not steal focus.
+if not desktop then
+    hl.window_rule({ name = "vibeos-no-self-maximize", match = { class = ".*" }, suppress_event = "maximize" })
+end
 hl.window_rule({ name = "vibeos-xwayland-drags",
                  match = { class = "^$", title = "^$", xwayland = true, float = true, fullscreen = false, pin = false },
                  no_focus = true })
