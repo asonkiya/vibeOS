@@ -11,6 +11,7 @@ import qs.control
 import qs.system
 import qs.compositor
 import qs.overview
+import qs.clipboard
 
 ShellRoot {
   // In the Docker dev box Quickshell's per-file watch misses host-side atomic
@@ -42,4 +43,5 @@ ShellRoot {
   About {}
   Shortcuts {}
   MissionControl {}
+  ClipboardPanel {}
 }

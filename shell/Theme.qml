@@ -36,6 +36,7 @@ Singleton {
   readonly property int batteryWarn: 20
   readonly property int batteryCritical: 10
   readonly property int hotCornerMs: 150
+  readonly property int clipMax: 50
   readonly property int snapGap: 8              // around and between snapped windows
 
   readonly property int notifyWidth: 320

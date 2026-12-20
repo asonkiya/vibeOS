@@ -165,7 +165,7 @@ hl.layer_rule({ name = "vibeos-notifications", match = { namespace = "^vibeos-no
 hl.layer_rule({ name = "vibeos-center", match = { namespace = "^vibeos-center$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ name = "vibeos-control", match = { namespace = "^vibeos-control$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ name = "vibeos-osd", match = { namespace = "^vibeos-osd$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
-for _, ns in ipairs({ "menu", "about", "confirm", "shortcuts", "overview" }) do
+for _, ns in ipairs({ "menu", "about", "confirm", "shortcuts", "overview", "clipboard" }) do
     hl.layer_rule({ name = "vibeos-" .. ns, match = { namespace = "^vibeos-" .. ns .. "$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 end
 hl.layer_rule({ name = "vibeos-dock", match = { namespace = "^vibeos-dock$" }, blur = true, ignore_alpha = 0.1 })
@@ -185,6 +185,7 @@ hl.bind(mod .. " + PRINT",     hl.dsp.exec_cmd(repo .. "/compositor/screenshot.s
 hl.bind(mod .. " + CTRL + Q", hl.dsp.exec_cmd(repo .. "/compositor/lock.sh"))
 -- The way out of a broken shell, outside anything the agent edits.
 hl.bind(mod .. " + CTRL + SHIFT + R", hl.dsp.exec_cmd(repo .. "/compositor/restart-shell.sh"))
+hl.bind(mod .. " + SHIFT + V", hl.dsp.exec_cmd(qs .. " ipc call clipboard toggle"))
 hl.bind(mod .. " + UP",     hl.dsp.exec_cmd(qs .. " ipc call overview toggle"))
 hl.bind(mod .. " + SLASH",  hl.dsp.exec_cmd(qs .. " ipc call system shortcuts"))
 hl.bind(mod .. " + SHIFT + Q", hl.dsp.exec_cmd(qs .. " ipc call system ask logout"))
