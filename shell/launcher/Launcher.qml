@@ -111,10 +111,24 @@ LazyLoader {
                  : Config.look === "mac" ? Qt.alpha(Theme.accent, 0.35) : Theme.surface
 
             IconImage {
+              id: rowIcon
               x: 10 + (44 - implicitSize) / 2; anchors.verticalCenter: parent.verticalCenter
               implicitSize: 22
-              visible: !!modelData.icon
+              visible: !!modelData.icon && status === Image.Ready
               source: modelData.icon ? Quickshell.iconPath(modelData.icon, true) : ""
+            }
+            // An app whose icon can't be found: a tile with its initial, so titles still line up.
+            Rectangle {
+              x: 10 + (44 - 22) / 2; anchors.verticalCenter: parent.verticalCenter
+              width: 22; height: 22; radius: 5
+              visible: !!modelData.icon && !rowIcon.visible
+              color: Theme.overlay
+              Text {
+                anchors.centerIn: parent
+                text: (modelData.title || "?")[0].toUpperCase()
+                color: Theme.text
+                font { family: Theme.uiFont; pixelSize: 12; weight: Font.Bold }
+              }
             }
             Text {
               x: 10; width: 44; anchors.verticalCenter: parent.verticalCenter

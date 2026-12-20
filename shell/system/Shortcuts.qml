@@ -25,10 +25,10 @@ LazyLoader {
       ["Windows", [["Super Q", "Close window"], ["Super M", "Minimize (the dock brings it back)"], ["Super F", "Full screen"], ["Super V", "Float / tile"],
                    ["Super Ctrl ← → ↑ ↓", "Snap to a half"], ["Super Ctrl U I J K", "Snap to a quarter"],
                    ["Super Ctrl F / C / R", "Fill, centre, restore"],
-                   ["Super Shift S", "Screenshot an area (Super Print: screen)"],
+                   ["Super Shift S", "Screenshot an area"], ["Super Print", "Screenshot the screen"],
                    ["Super H J K L", "Focus left, down, up, right"], ["Super drag", "Move a window"],
                    ["Super right-drag", "Resize a window"]]],
-      ["Workspaces", [["Super 1 – 9", "Go to workspace"], ["Super Alt ← →", "Previous / next desktop"], ["Super Shift 1 – 9", "Move window there"],
+      ["Desktops", [["Super 1 – 9", "Go to desktop"], ["Super Alt ← →", "Previous / next desktop"], ["Super Shift 1 – 9", "Move window there"],
                       ["Super W", "The wheel (hold Super, tap a key)"]]],
       ["Panels", [["Super C", "Control Center"], ["Super N", "Notification Center"], ["Super Ctrl Q", "Lock screen"],
                   ["Super Ctrl Shift R", "Restart the shell (if it's stuck)"]]],
@@ -36,7 +36,7 @@ LazyLoader {
 
     Rectangle {
       anchors.centerIn: parent
-      width: 640; height: grid.implicitHeight + 56
+      width: 640; height: grid.implicitHeight + 64
       radius: 16
       color: Qt.alpha(Theme.base, 0.92)
       border { color: Qt.alpha(Theme.text, 0.14); width: 1 }
@@ -49,14 +49,18 @@ LazyLoader {
         color: Theme.text
         font { family: Theme.uiFont; pixelSize: Theme.fontSize + 3; weight: Font.Bold }
       }
-      Grid {
+      // Two columns that each flow top to bottom: even groups left, odd right.
+      Row {
         id: grid
         x: 24; y: 48
-        columns: 2
-        columnSpacing: 28
-        rowSpacing: 16
+        spacing: 28
         Repeater {
-          model: sheet.groups
+          model: [sheet.groups.filter((_, i) => i % 2 === 0), sheet.groups.filter((_, i) => i % 2 === 1)]
+          Column {
+            required property var modelData
+            spacing: 16
+            Repeater {
+              model: parent.modelData
           Column {
             required property var modelData
             width: 282
@@ -89,6 +93,8 @@ LazyLoader {
                   }
                 }
               }
+            }
+          }
             }
           }
         }

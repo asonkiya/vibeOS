@@ -73,7 +73,7 @@ LazyLoader {
     // Desktops.
     Row {
       id: strip
-      anchors { top: parent.top; topMargin: 18; horizontalCenter: parent.horizontalCenter }
+      anchors { top: parent.top; topMargin: Theme.barHeight + 14; horizontalCenter: parent.horizontalCenter }
       spacing: 14
       height: 86
       Repeater {

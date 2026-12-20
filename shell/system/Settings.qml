@@ -74,8 +74,26 @@ LazyLoader {
         width: 190; height: parent.height
         radius: parent.radius
         color: Qt.alpha(Theme.surface, 0.5)
+        // Traffic lights: red closes (Escape does too).
+        Row {
+          x: 16; y: 14
+          spacing: 7
+          Repeater {
+            model: ["#ff5f57", Qt.alpha(Theme.text, 0.2), Qt.alpha(Theme.text, 0.2)]
+            Rectangle {
+              required property var modelData
+              required property int index
+              width: 12; height: 12; radius: 6
+              color: modelData
+              Text { anchors.centerIn: parent; visible: index === 0 && ch.hovered; text: "×"; color: "#4d0000"
+                     font { pixelSize: 11; bold: true } }
+              HoverHandler { id: ch }
+              TapHandler { onTapped: if (index === 0) SystemState.settingsOpen = false }
+            }
+          }
+        }
         Column {
-          x: 10; y: 16; width: parent.width - 20
+          x: 10; y: 38; width: parent.width - 20
           spacing: 2
           Text {
             leftPadding: 8; bottomPadding: 10
