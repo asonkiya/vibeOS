@@ -56,9 +56,9 @@ Variants {
       anchors { bottom: parent.bottom; bottomMargin: Theme.dockGap; horizontalCenter: parent.horizontalCenter }
       width: row.width + 2 * Theme.dockPad
       height: Theme.dockIcon + 2 * Theme.dockPad
-      radius: Theme.dockIcon / 2.4
-      color: Qt.alpha(Theme.base, 0.55)
-      border { color: Qt.alpha(Theme.text, 0.10); width: 1 }
+      radius: Theme.dockIcon / 2.2
+      color: Qt.alpha(Theme.base, 0.40)
+      border { color: Qt.alpha(Theme.text, 0.16); width: 1 }
 
       Row {
         id: row
@@ -115,7 +115,7 @@ Variants {
 
             Rectangle {
               visible: cell.running > 0
-              width: 5; height: 5; radius: 2.5
+              width: 4; height: 4; radius: 2
               anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 3 }
               color: Theme.text
               opacity: 0.8
@@ -134,7 +134,7 @@ Variants {
                 anchors.centerIn: parent
                 text: cell.modelData.entry ? cell.modelData.entry.name : cell.modelData.id
                 color: Theme.text
-                font { family: Theme.font; pixelSize: Theme.fontSize - 2 }
+                font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 }
               }
             }
 

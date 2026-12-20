@@ -16,6 +16,11 @@ Variants {
     WlrLayershell.namespace: "vibeos-bar"
     color: Theme.barColor
 
-    BarContent { anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 12 }
+    Loader {
+      anchors { fill: parent; leftMargin: 8; rightMargin: 12 }
+      sourceComponent: Config.look === "mac" ? macBar : vibeBar
+    }
+    Component { id: macBar; MacBarContent {} }
+    Component { id: vibeBar; BarContent {} }
   }
 }

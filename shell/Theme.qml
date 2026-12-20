@@ -12,11 +12,13 @@ Singleton {
   readonly property color urgent: "#f38ba8"
 
   readonly property string font: "JetBrains Mono"
+  readonly property string uiFont: "Adwaita Sans"            // menu bar, search, dock labels
+  readonly property string textFont: Config.look === "mac" ? uiFont : font
   readonly property int fontSize: 13
-  readonly property int barHeight: 32
+  readonly property int barHeight: Config.look === "mac" ? 28 : 32
   readonly property int radius: 10
 
-  readonly property color barColor: Qt.alpha(base, 0.72)   // see-through: the wallpaper shows
+  readonly property color barColor: Qt.alpha(base, Config.look === "mac" ? 0.55 : 0.72)   // see-through: the wallpaper shows
 
   readonly property int dockIcon: 48
   readonly property int dockPad: 8

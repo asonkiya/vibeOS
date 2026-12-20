@@ -127,7 +127,7 @@ hl.layer_rule({ name = "vibeos-hud", match = { namespace = "^vibeos-hud$" }, no_
 -- The bar and dock are see-through; blur what's behind them, not their empty margins.
 hl.layer_rule({ name = "vibeos-bar", match = { namespace = "^vibeos-bar$" }, blur = true, ignore_alpha = 0.1 })
 hl.layer_rule({ name = "vibeos-dock", match = { namespace = "^vibeos-dock$" }, blur = true, ignore_alpha = 0.1 })
-hl.layer_rule({ name = "vibeos-launcher", match = { namespace = "^vibeos-launcher$" }, no_anim = true })
+hl.layer_rule({ name = "vibeos-launcher", match = { namespace = "^vibeos-launcher$" }, no_anim = true, blur = true, ignore_alpha = 0.3 })
 
 -- Keys. Shell features are IPC calls; the wheel and launcher take the
 -- keyboard themselves once open.

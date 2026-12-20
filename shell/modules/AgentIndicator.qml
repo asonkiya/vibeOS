@@ -3,9 +3,11 @@ import qs
 import qs.vibe
 
 // The vibe HUD's handle in the bar: what the agent is doing, or a failed
-// reload, or just ✦ when idle. Click opens the HUD.
+// reload, or just ✦ when idle (hidden when idle if `quiet`). Click opens the HUD.
 Rectangle {
+  property bool quiet: false
   readonly property bool error: AgentState.reloadError !== "" && !AgentState.running
+  visible: !quiet || error || AgentState.running
   implicitWidth: row.implicitWidth + 16
   implicitHeight: 20
   radius: 10

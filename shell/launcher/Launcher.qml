@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Widgets
 import QtQuick
 import qs
 import "../lib/fuzzy.js" as Fuzzy
@@ -36,7 +37,7 @@ LazyLoader {
 
     // Click outside closes. Spotlight dims the screen; bar mode does not.
     MouseArea { anchors.fill: parent; onClicked: LauncherState.hide() }
-    Rectangle { anchors.fill: parent; color: "#000"; opacity: win.spotlight ? 0.35 : 0 }
+    Rectangle { anchors.fill: parent; color: "#000"; opacity: win.spotlight && Config.look !== "mac" ? 0.35 : 0 }
 
     Rectangle {
       id: box
@@ -44,9 +45,9 @@ LazyLoader {
       height: col.implicitHeight + 12
       x: (parent.width - width) / 2
       y: win.spotlight ? parent.height * 0.22 : Theme.searchTop
-      radius: Theme.radius + 2
-      color: Theme.base
-      border.color: win.spotlight ? Theme.overlay : Theme.accent
+      radius: win.spotlight ? 16 : Theme.radius + 2
+      color: Config.look === "mac" ? Qt.alpha(Theme.base, 0.88) : Theme.base
+      border.color: win.spotlight ? Qt.alpha(Theme.text, 0.14) : Theme.accent
       border.width: 1
       MouseArea { anchors.fill: parent }   // swallow clicks inside the box
 
@@ -67,7 +68,7 @@ LazyLoader {
             focus: true
             color: Theme.text
             selectionColor: Theme.accent
-            font { family: Theme.font; pixelSize: win.spotlight ? 18 : Theme.fontSize }
+            font { family: Theme.textFont; pixelSize: win.spotlight ? 20 : Theme.fontSize }
             Text {
               anchors.verticalCenter: parent.verticalCenter
               visible: !parent.text
@@ -92,13 +93,20 @@ LazyLoader {
           Rectangle {
             required property var modelData
             required property int index
-            width: col.width; height: 36
+            width: col.width; height: win.spotlight ? 42 : 36
             radius: Theme.radius - 2
             color: index === win.selected ? Theme.surface : "transparent"
 
+            IconImage {
+              x: 10 + (44 - implicitSize) / 2; anchors.verticalCenter: parent.verticalCenter
+              implicitSize: 26
+              visible: !!modelData.icon
+              source: modelData.icon ? Quickshell.iconPath(modelData.icon, true) : ""
+            }
             Text {
               id: tag
               x: 10; width: 44; anchors.verticalCenter: parent.verticalCenter
+              visible: !modelData.icon
               text: modelData.tag
               color: index === win.selected ? Theme.accent : Theme.overlay
               font { family: Theme.font; pixelSize: Theme.fontSize - 3 }
@@ -107,13 +115,13 @@ LazyLoader {
               id: title
               anchors { left: tag.right; leftMargin: 10; verticalCenter: parent.verticalCenter }
               text: modelData.title; color: Theme.text
-              font { family: Theme.font; pixelSize: Theme.fontSize }
+              font { family: Theme.textFont; pixelSize: Theme.fontSize }
             }
             Text {
               anchors { left: title.right; leftMargin: 10; right: parent.right; rightMargin: 10
                         verticalCenter: parent.verticalCenter }
               text: modelData.subtitle; color: Theme.subtext; elide: Text.ElideRight
-              font { family: Theme.font; pixelSize: Theme.fontSize - 2 }
+              font { family: Theme.textFont; pixelSize: Theme.fontSize - 2 }
             }
             MouseArea {
               anchors.fill: parent; hoverEnabled: true

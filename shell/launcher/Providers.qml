@@ -6,12 +6,12 @@ import qs.bus
 import qs.vibe
 
 // Everything the launcher can find. An item is
-//   { title, subtitle, tag, run: function }
+//   { title, subtitle, tag, run: function, icon? (an icon name, shown instead of the tag) }
 // Add a source by adding a property here and listing it in `all`.
 Singleton {
   readonly property var apps: DesktopEntries.applications.values
     .filter(e => !e.noDisplay)
-    .map(e => ({ title: e.name, subtitle: e.comment || e.genericName || "", tag: "app",
+    .map(e => ({ title: e.name, subtitle: e.comment || e.genericName || "", tag: "app", icon: e.icon,
                  run: () => e.execute() }))
 
   readonly property var workspaces: Compositor.workspaces.map(w => ({
