@@ -66,17 +66,18 @@ Edit files under `shell/` and save; the shell reloads in ~80 ms. Other commands:
 | `shell/launcher/Providers.qml` | What search finds: page actions, commands, workspaces, apps | Add a list of `{title, subtitle, tag, run}` and include it in `all` |
 | `shell/wheel/wheel.json` | Wheel layers and items, sublayers.json shape | Items take `run`, `workspace`, `compositor`, or `group` (+`layer`) |
 | `shell/bus/kinds.json` | Labels and keys for each record kind's actions | Add a kind here; the wheel `_page` layer and launcher pick it up |
+| `shell/vibe/`, `agent/vibe-agent` | The vibe HUD (Super+A): ask for a change, watch Claude Code make it, undo it. The agent runs detached and writes `$XDG_RUNTIME_DIR/vibeos/agent.jsonl`, which the HUD watches; each run commits the files it touched (`vibe: ...`) | Look in `Hud.qml`/`Thread.qml`; `VIBEOS_AGENT_FAKE=1` (or `=edit`) runs without Claude |
 | `shell/compositor/` | The only compositor-specific QML (Sway, Hyprland backends) | A new compositor = a new backend implementing the 4 functions |
 | `compositor/hyprland.lua` | Hyprland: monitor, look, keys to shell IPC | `dev/hypr verify` |
 | `bus/` | INTEROP v0 bus daemon, browser native host, mock surface, test | Contract changes go through `INTEROP.md` |
 
-IPC targets (`qs -p shell ipc show`): `dev` (reload, barMode), `launcher` (open/close/toggle/isOpen), `wheel` (open/press/close/setMode/state), `bus` (state, invoke).
+IPC targets (`qs -p shell ipc show`): `dev` (reload, barMode), `launcher` (open/close/toggle/isOpen), `wheel` (open/press/close/setMode/state), `bus` (state, invoke), `vibe` (toggle/close/ask/undoLast/state).
 
 ## VM (real Hyprland)
 
-Parallels VM `vibeos`, made by `vm/make-vm.sh` (unattended Omarchy install from a cidata disk, deferred provisioning: no credentials in the repo). User `ahriman`, `ssh ahriman@10.211.55.9` with the Mac's key; repo at `~/vibeOS`. In an SSH session run `. ~/.vibeos-env` first (Wayland/Hyprland env), then `hyprctl ...` and `qs -p ~/vibeOS/shell ipc ...` work. Push edits with `rsync -a shell compositor ahriman@10.211.55.9:vibeOS/`: both Quickshell and Hyprland reload on their own. Screenshot: `prlctl capture vibeos --file F.png`. Real key events: `prlctl send-key-event vibeos -k CODE -e press|release`, codes are evdev+8 (W=25, 2=11, Return=36, Space=65) except Super = 115. Snapshots: "fresh install", "bootstrapped" (`prlctl snapshot-list vibeos`).
+Parallels VM `vibeos`, made by `vm/make-vm.sh` (unattended Omarchy install from a cidata disk, deferred provisioning: no credentials in the repo). User `ahriman`, `ssh ahriman@10.211.55.9` with the Mac's key; repo at `~/vibeOS`. In an SSH session run `. ~/.vibeos-env` first (Wayland/Hyprland env), then `hyprctl ...` and `qs -p ~/vibeOS/shell ipc ...` work. Push edits with `rsync -a shell compositor ahriman@10.211.55.9:vibeOS/`: both Quickshell and Hyprland reload on their own. Screenshot: `prlctl capture vibeos --file F.png`. Real key events: `prlctl send-key-event vibeos -k CODE -e press|release`, codes are evdev+8 (W=25, 2=11, Return=36, Space=65) except Super = 115. Snapshots: "fresh install", "bootstrapped", "vibeOS running", "vibe HUD" (`prlctl snapshot-list vibeos`). Omarchy's idle suspend froze the VM once (guest clock stopped, SSH "host is down"); `omarchy-toggle-idle stay-awake` is set, and switching to a snapshot recovers. To sync the VM repo, `git bundle create` + scp + `git fetch`/reset there; it commits as "vibe agent".
 
-Verified there (2026-12-20): shell dispatch (workspace, focus, fullscreen); Super+W/Space/Return binds; wheel hold/tap/fast with real keys (needs the `vibeos-wheel` submap, see `compositor/hyprland.lua`); launcher typing and launching; Hyprland auto-reload on atomic save through the symlink; Quickshell reload on save.
+Verified there (2026-12-20): vibe HUD opens with Super+A and takes typing (a real Claude run there is untested: Claude Code needs installing and signing in by the owner); shell dispatch (workspace, focus, fullscreen); Super+W/Space/Return binds; wheel hold/tap/fast with real keys (needs the `vibeos-wheel` submap, see `compositor/hyprland.lua`); launcher typing and launching; Hyprland auto-reload on atomic save through the symlink; Quickshell reload on save.
 
 ## Unverified, check before relying on it
 
