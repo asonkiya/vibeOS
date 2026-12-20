@@ -88,7 +88,9 @@ hl.config({
     },
     input = {
         kb_layout = "us",
-        follow_mouse = 1,
+        -- Desktop: click to focus, like macOS (2: hovering doesn't move the
+        -- keyboard focus). Tiling: focus follows the mouse.
+        follow_mouse = desktop and 2 or 1,
     },
     xwayland = { force_zero_scaling = true },
     ecosystem = { no_update_news = true, no_donation_nag = true },
