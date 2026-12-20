@@ -260,6 +260,39 @@ for key, where in pairs({ LEFT = "left", RIGHT = "right", UP = "top", DOWN = "bo
     hl.bind(mod .. " + CTRL + " .. key, hl.dsp.exec_cmd(qs .. " ipc call windows snap " .. where))
 end
 
+-- Drag a floating window to a screen edge to tile it, macOS Sequoia-style:
+-- left/right edge a half, top edge fill, a corner a quarter. Decided when the
+-- left button goes up (these binds don't consume the click): the focused
+-- window must have moved during the press and the pointer be at an edge.
+if desktop then
+    local function xy(v) if type(v) == "table" then return v.x or v[1], v.y or v[2] end end
+    local pressed = nil
+    local function where(px, py)
+        local m = hl.get_active_monitor()
+        if not m then return nil end
+        local w, h = m.width / m.scale, m.height / m.scale
+        local e = 3
+        local l, r, t, b = px <= m.x + e, px >= m.x + w - e, py <= m.y + e, py >= m.y + h - e
+        if t and l then return "tl" elseif t and r then return "tr"
+        elseif b and l then return "bl" elseif b and r then return "br"
+        elseif l then return "left" elseif r then return "right" elseif t then return "fill" end
+    end
+    hl.bind("mouse:272", function()
+        local w = hl.get_active_window()
+        pressed = w and { addr = w.address, at = { xy(w.at) } } or nil
+    end, { non_consuming = true, ignore_mods = true })
+    hl.bind("mouse:272", function()
+        local w, c = hl.get_active_window(), hl.get_cursor_pos()
+        local before = pressed
+        pressed = nil
+        if not (w and c and w.floating and before and before.addr == w.address) then return end
+        local x, y = xy(w.at)
+        if x == before.at[1] and y == before.at[2] then return end   -- clicked, not dragged
+        local spot = where(c.x, c.y)
+        if spot then hl.exec_cmd(qs .. " ipc call windows snap " .. spot) end
+    end, { release = true, non_consuming = true, ignore_mods = true })
+end
+
 for key, dir in pairs({ H = "left", J = "down", K = "up", L = "right" }) do
     hl.bind(mod .. " + " .. key, hl.dsp.focus({ direction = dir }))
 end
