@@ -159,7 +159,7 @@ end
 -- Shell surfaces (Quickshell sets these namespaces). The wheel and launcher
 -- animate themselves, so Hyprland's layer animations would double up.
 hl.layer_rule({ name = "vibeos-wheel", match = { namespace = "^vibeos-wheel$" }, no_anim = true })
-hl.layer_rule({ name = "vibeos-hud", match = { namespace = "^vibeos-hud$" }, no_anim = true })
+hl.layer_rule({ name = "vibeos-hud", match = { namespace = "^vibeos-hud$" }, no_anim = true, blur = true, ignore_alpha = 0.1 })
 -- The bar and dock are see-through; blur what's behind them, not their empty margins.
 hl.layer_rule({ name = "vibeos-bar", match = { namespace = "^vibeos-bar$" }, blur = true, ignore_alpha = 0.1 })
 hl.layer_rule({ name = "vibeos-switcher", match = { namespace = "^vibeos-switcher$" }, blur = true, ignore_alpha = 0.1, no_anim = true })

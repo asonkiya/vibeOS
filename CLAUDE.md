@@ -67,6 +67,7 @@ Edit files under `shell/` and save; the shell reloads in ~80 ms. Other commands:
 | `shell/notify/` | Notification daemon, banners, Notification Center + calendar, Do Not Disturb | `Theme.notify*` |
 | `shell/control/` | Control Center (Super+C), volume OSD, Audio/Media singletons | Tiles in `ControlCenter.qml` |
 | `shell/system/` | ✦ menu, power confirmations (60 s, like macOS), About, shortcut sheet (Super+/), `Menu.qml` (popup menus) | `SystemState.actions`; keep `Shortcuts.qml` in step with hyprland.lua |
+| `shell/clipboard/` | Clipboard history, Super+Shift+V (in memory only; pastes Ctrl+V or Ctrl+Shift+V in terminals) | |
 | `shell/overview/` | Mission Control (Super+Up): desktops strip, live window thumbnails | Hyprland-specific |
 | `lock/` | Lock screen, a **separate** Quickshell config (never live-reloaded); `compositor/lock.sh`, Super+Ctrl+Q | Test with a pam_permit config via `VIBEOS_LOCK_PAM`/`_DIR`; `allow_session_lock_restore` recovers a dead lock |
 | `shell/launcher/Providers.qml` | What search finds: page actions, commands, workspaces, apps (frecency via `Recents.qml`), plus calculator, web search and Ask vibe | Add a list of `{title, subtitle, tag, run, icon?, glyph?, boost?}` and include it in `all` |
@@ -75,11 +76,14 @@ Edit files under `shell/` and save; the shell reloads in ~80 ms. Other commands:
 | `shell/vibe/`, `agent/vibe-agent` | The vibe HUD (Super+A): ask for a change, watch Claude Code make it, undo it. The agent runs detached and writes `$XDG_RUNTIME_DIR/vibeos/agent.jsonl`, which the HUD watches; each run commits the files it touched (`vibe: ...`) | Look in `Hud.qml`/`Thread.qml`; `VIBEOS_AGENT_FAKE=1` (or `=edit`) runs without Claude |
 | `shell/compositor/` | The only compositor-specific QML (Sway, Hyprland backends; `Snap.qml` window tiling, Super+Ctrl arrows/UIJK/F/C/R) | A new compositor = a new backend implementing the 5 functions |
 | `compositor/hyprland.lua` | Hyprland: monitor, look, keys to shell IPC; `style = "desktop"` (floating windows, shadows, title bars) or `"tiling"` | `dev/hypr verify` |
-| `compositor/screenshot.sh`, `lock.sh` | Screenshots (Super+Shift+S, Print, Super+Print); start the lock | |
+| `compositor/screenshot.sh`, `lock.sh`, `restart-shell.sh` | Screenshots (Super+Shift+S, Print, Super+Print); start the lock; restart a stuck shell (Super+Ctrl+Shift+R, outside the QML on purpose) | |
+| `compositor/gtk.css` | GTK 4 window buttons as macOS traffic lights (linked to `~/.config/gtk-4.0/gtk.css`; gsettings button-layout `close,minimize,maximize:`) | Apps read it at start |
 | `compositor/build-hyprbars.sh` | Builds the hyprbars title-bar plugin for the running Hyprland (no hyprpm on Omarchy ARM) into `~/.local/share/vibeos/`, where hyprland.lua loads it, guarded | Run in the VM by the owner (the agent may not build downloaded code) |
 | `bus/` | INTEROP v0 bus daemon, browser native host, mock surface, test | Contract changes go through `INTEROP.md` |
 
-IPC targets (`qs -p shell ipc show`): `dev` (reload, barMode), `launcher`, `wheel`, `bus`, `vibe`, `switcher` (step/commit/cancel with gesture numbers), `notifications` (toggleCenter/setDnd/clear/state), `control`, `audio`, `media`, `system` (menu/about/shortcuts/ask/cancel/state; `ask` only shows a confirmation), `overview`, `windows` (snap). A singleton that only answers IPC must be referenced (see `ipcOnly` in shell.qml) or it never loads.
+Other behaviour worth knowing: desktop style is click-to-focus; Super+M minimizes to `special:minimized` and the dock lists minimized windows (compositor interface: `minimized/minimize/unminimize`); dragging a window to a screen edge tiles it (two non-consuming mouse binds in hyprland.lua); Spotlight also finds files (`launcher/FileSearch.qml`, fd).
+
+IPC targets (`qs -p shell ipc show`): `dev` (reload, barMode), `launcher`, `wheel`, `bus`, `vibe`, `switcher` (step/commit/cancel with gesture numbers), `notifications` (toggleCenter/setDnd/clear/state), `control`, `audio`, `media`, `system` (menu/about/shortcuts/ask/cancel/state; `ask` only shows a confirmation), `overview`, `windows` (snap), `clipboard`, `compositor` (minimize/minimized). A singleton that only answers IPC must be referenced (see `ipcOnly` in shell.qml) or it never loads.
 
 ## VM (real Hyprland)
 

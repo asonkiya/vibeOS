@@ -11,16 +11,44 @@ ListView {
   onCountChanged: Qt.callLater(positionViewAtEnd)
   Component.onCompleted: positionViewAtEnd()
 
-  Text {
+  // Empty thread: say what this is for, and offer a few requests to try.
+  Column {
     visible: list.count === 0
     anchors.centerIn: parent
     width: parent.width - 40
-    horizontalAlignment: Text.AlignHCenter
-    wrapMode: Text.Wrap
-    text: "Ask for a change: \"make the bar float\", \"warmer colours\",\n\"put a CPU meter next to the clock\".\nIt appears as soon as the file is saved."
-    color: Theme.subtext
-    lineHeight: 1.3
-    font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2 }
+    spacing: 8
+    Text {
+      width: parent.width
+      horizontalAlignment: Text.AlignHCenter
+      wrapMode: Text.Wrap
+      text: "Ask for any change to this desktop. It shows up as soon as the file is saved, and every change can be undone."
+      color: Theme.subtext
+      lineHeight: 1.25
+      font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 }
+    }
+    Item { width: 1; height: 4 }
+    Repeater {
+      model: ["Put a CPU and memory meter in the menu bar", "Make the dock icons smaller and turn off magnification",
+              "Add a weather widget to the Notification Center", "Give windows rounder corners and a softer shadow"]
+      Rectangle {
+        required property string modelData
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width, ask.implicitWidth + 24); height: 28; radius: 14
+        color: sh.hovered ? Qt.alpha(Theme.accent, 0.22) : Qt.alpha(Theme.text, 0.07)
+        border { color: Qt.alpha(Theme.text, 0.1); width: 1 }
+        Text {
+          id: ask
+          anchors.centerIn: parent
+          width: Math.min(implicitWidth, parent.parent.width - 24)
+          elide: Text.ElideRight
+          text: modelData
+          color: Theme.text
+          font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 }
+        }
+        HoverHandler { id: sh }
+        TapHandler { onTapped: AgentState.draft = modelData }
+      }
+    }
   }
 
   delegate: Loader {
