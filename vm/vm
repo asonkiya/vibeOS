@@ -75,7 +75,7 @@ case "$cmd" in
     b=$(mktemp -d)/vibeOS.bundle
     git bundle create -q "$b" master
     scp -q "$b" "$HOST:/tmp/vibeOS.bundle"
-    ssh "$HOST" 'cd ~/vibeOS && { git diff --quiet || git stash push -q -m "vm/vm sync $(date +%F-%T)"; } && git pull -q --ff-only /tmp/vibeOS.bundle master && git log --oneline -1'
+    ssh "$HOST" 'cd ~/vibeOS && { [ -z "$(git status --porcelain)" ] || git stash push -q -u -m "vm/vm sync $(date +%F-%T)"; } && git pull -q --ff-only /tmp/vibeOS.bundle master && git log --oneline -1'
     rm -rf "$(dirname "$b")"
     # Quickshell misses files replaced by git; ask for the reload.
     sh_ "qs -p ~/vibeOS/shell ipc call dev reload" >/dev/null 2>&1 || true ;;
