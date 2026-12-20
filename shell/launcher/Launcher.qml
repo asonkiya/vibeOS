@@ -59,9 +59,16 @@ LazyLoader {
         Rectangle {
           width: parent.width; height: win.spotlight ? 44 : Theme.searchHeight
           radius: Theme.radius; color: Theme.surface
+          Text {
+            visible: win.spotlight
+            anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+            text: "\uf002"    // magnifying glass
+            color: Theme.subtext
+            font { family: "Font Awesome 7 Free"; styleName: "Solid"; pixelSize: 18 }
+          }
           TextInput {
             id: field
-            anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
+            anchors { fill: parent; leftMargin: win.spotlight ? 48 : 12; rightMargin: 12 }
             verticalAlignment: TextInput.AlignVCenter
             text: LauncherState.query
             onTextChanged: LauncherState.query = text   // survives a reload
@@ -95,7 +102,8 @@ LazyLoader {
             required property int index
             width: col.width; height: win.spotlight ? 42 : 36
             radius: Theme.radius - 2
-            color: index === win.selected ? Theme.surface : "transparent"
+            color: index !== win.selected ? "transparent"
+                 : Config.look === "mac" ? Qt.alpha(Theme.accent, 0.35) : Theme.surface
 
             IconImage {
               x: 10 + (44 - implicitSize) / 2; anchors.verticalCenter: parent.verticalCenter
