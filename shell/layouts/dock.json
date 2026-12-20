@@ -1,3 +1,13 @@
 {
-  "pinned": ["foot", "google-chrome", "obsidian", "Claude", "Slack", "org.gnome.Papers", "libreoffice-writer", "btop"]
+  "pinned": [
+    "org.gnome.Nautilus",
+    "foot",
+    "google-chrome",
+    "obsidian",
+    "Claude",
+    "Slack",
+    "org.gnome.Papers",
+    "libreoffice-writer",
+    "btop"
+  ]
 }

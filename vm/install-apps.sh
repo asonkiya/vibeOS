@@ -7,10 +7,10 @@
 #
 #   ~/vibeOS/vm/install-apps.sh
 set -e
-# Mac app -> Linux: VS Code, Claude, VLC, OBS, calibre, Stellarium, Godot,
+# Mac app -> Linux: Finder -> Nautilus (pinned first in the dock), VS Code, Claude, VLC, OBS, calibre, Stellarium, Godot,
 # qutebrowser, R; Photoshop/Illustrator/iMovie -> GIMP, Inkscape, Kdenlive;
 # Tailscale.
-sudo pacman -S --needed --noconfirm vlc obs-studio calibre stellarium godot qutebrowser r gimp inkscape kdenlive
+sudo pacman -S --needed --noconfirm nautilus vlc obs-studio calibre stellarium godot qutebrowser r gimp inkscape kdenlive
 omarchy-install-editor-vscode
 omarchy-install-ai-claude
 omarchy-install-service-tailscale
