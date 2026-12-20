@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Type into the Parallels VM's console, for when nothing in it listens yet.
+  vm/vkey type 'ls -la'      text (US layout)
+  vm/vkey key Return         one key, or a chord: ctrl+alt+F2
+Env: VM (vibeos). Uses PS/2 set 1 scan codes through prlctl send-key-event."""
+import os, subprocess, sys
+
+VM = os.environ.get("VM", "vibeos")
+SC = {"Escape": 1, "BackSpace": 14, "Tab": 15, "Return": 28, "ctrl": 29, "shift": 42,
+      "alt": 56, "space": 57, "Up": 72, "Down": 80, "Left": 75, "Right": 77}
+SC.update({f"F{i}": 58 + i for i in range(1, 11)})
+rows = [("1234567890-=", 2), ("qwertyuiop[]", 16), ("asdfghjkl;'`", 30), ("\\zxcvbnm,./", 43)]
+SHIFTED = dict(zip('!@#$%^&*()_+{}:"~|<>?', "1234567890-=[];'`\\,./"))
+for chars, start in rows:
+    for i, c in enumerate(chars):
+        SC[c] = start + i
+SC[" "] = 57
+SC["\n"] = 28
+
+def send(code, event):
+    subprocess.run(["prlctl", "send-key-event", VM, "-s", str(code), "-e", event],
+                   check=True, stdout=subprocess.DEVNULL)
+
+def chord(codes):
+    for c in codes: send(c, "press")
+    for c in reversed(codes): send(c, "release")
+
+def char(c):
+    if c.isupper(): chord([SC["shift"], SC[c.lower()]])
+    elif c in SHIFTED: chord([SC["shift"], SC[SHIFTED[c]]])
+    else: chord([SC[c]])
+
+cmd, arg = sys.argv[1], sys.argv[2]
+if cmd == "type":
+    for c in arg: char(c)
+else:
+    chord([SC[k] for k in arg.split("+")])
