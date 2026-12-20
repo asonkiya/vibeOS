@@ -87,9 +87,16 @@ Variants {
     }
     Menu { id: ctx; above: true }
 
+    // Apps starting up: their icons bounce until a window shows (or 8 s pass).
+    property var launching: ({})
     function open(it) {
       const ws = windowsOf(it);
-      if (!ws.length) { if (it.entry) it.entry.execute(); return; }
+      if (!ws.length) {
+        if (!it.entry) return;
+        launching = Object.assign({}, launching, { [it.id]: Date.now() });
+        it.entry.execute();
+        return;
+      }
       const i = ws.findIndex(t => t.activated);
       ws[(i + 1) % ws.length].activate();
     }
@@ -129,9 +136,24 @@ Variants {
               color: Qt.alpha(Theme.text, 0.2)
             }
 
+            readonly property bool bouncing: !!win.launching[modelData.id] && running === 0
+            onRunningChanged: if (running > 0 && win.launching[modelData.id]) {
+              const l = Object.assign({}, win.launching); delete l[modelData.id]; win.launching = l;
+            }
+            Timer { running: cell.bouncing; interval: 8000
+                    onTriggered: { const l = Object.assign({}, win.launching); delete l[cell.modelData.id]; win.launching = l; } }
+
             Item {
               anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
               width: parent.width; height: width
+              transform: Translate { id: hop }
+              SequentialAnimation {
+                running: cell.bouncing; loops: Animation.Infinite
+                onRunningChanged: if (!running) hop.y = 0
+                NumberAnimation { target: hop; property: "y"; to: -Theme.dockIcon * 0.45; duration: 280; easing.type: Easing.OutQuad }
+                NumberAnimation { target: hop; property: "y"; to: 0; duration: 280; easing.type: Easing.InQuad }
+                PauseAnimation { duration: 120 }
+              }
 
               IconImage {
                 id: icon

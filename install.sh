@@ -24,6 +24,13 @@ printf '%s\n' "$REPO" > "$HOME/.config/hypr/vibeos-repo"
 say "linked Hyprland config -> $REPO/compositor/hyprland.lua"
 Hyprland --verify-config >/dev/null 2>&1 && say "Hyprland config verifies" || say "WARNING: Hyprland --verify-config failed; run it to see why"
 
+# GTK apps: window buttons on the left, styled as traffic lights.
+mkdir -p "$HOME/.config/gtk-4.0"
+backup "$HOME/.config/gtk-4.0/gtk.css"
+ln -sfn "$REPO/compositor/gtk.css" "$HOME/.config/gtk-4.0/gtk.css"
+command -v gsettings >/dev/null && gsettings set org.gnome.desktop.wm.preferences button-layout "close,minimize,maximize:"
+say "linked GTK 4 style -> $REPO/compositor/gtk.css"
+
 # Browser bridge (native messaging) for Chromium-family browsers.
 if [ -n "$EXTENSION_ID" ]; then
   for d in google-chrome chromium BraveSoftware/Brave-Browser; do

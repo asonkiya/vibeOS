@@ -10,6 +10,7 @@ import qs.system
 import qs.compositor
 import qs.overview
 import Quickshell.Services.UPower
+import Quickshell.Services.Pipewire
 
 // The bar as a macOS-style menu bar (Config.look "mac"): the ✦ system menu
 // and the focused app's name on the left; agent status,
@@ -103,6 +104,15 @@ Item {
     anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
     spacing: 10
     AgentIndicator { quiet: true; anchors.verticalCenter: parent.verticalCenter }
+    // The microphone is being recorded (any app capturing audio): an orange dot, as on macOS.
+    Rectangle {
+      readonly property var capturing: Pipewire.nodes.values.filter(n => n.isStream && !n.isSink && n.audio
+                                         && (n.properties["media.class"] || "").startsWith("Stream/Input"))
+      visible: capturing.length > 0
+      anchors.verticalCenter: parent.verticalCenter
+      width: 7; height: 7; radius: 3.5
+      color: "#ff9f0a"
+    }
     // Battery, when there is one: a level glyph (a bolt while charging) and percent.
     BarText {
       readonly property var b: UPower.displayDevice

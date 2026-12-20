@@ -1,0 +1,19 @@
+/* vibeOS: macOS-style traffic lights for GTK 4 / libadwaita window buttons
+   (installed as ~/.config/gtk-4.0/gtk.css by install.sh; apps read it when
+   they start). The button order comes from the gsettings button-layout
+   "close,minimize,maximize:". */
+windowcontrols button {
+  min-width: 13px;
+  min-height: 13px;
+  padding: 0;
+  margin: 10px 4px 10px 0;     /* the header stretches buttons; this keeps them round */
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+windowcontrols button image { opacity: 0; -gtk-icon-size: 9px; color: rgba(0, 0, 0, 0.6); }
+windowcontrols:hover button image { opacity: 1; }
+windowcontrols button.close    { background: #ff5f57; }
+windowcontrols button.minimize,
+windowcontrols button.minimize:disabled { background: #febc2e; opacity: 1; filter: none; }
+windowcontrols button.maximize { background: #28c840; }
+windowcontrols button:backdrop { background: rgba(255, 255, 255, 0.16); }
