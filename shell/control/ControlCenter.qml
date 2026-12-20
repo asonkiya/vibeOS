@@ -39,11 +39,11 @@ LazyLoader {
 
     Rectangle {
       id: panel
-      anchors { top: parent.top; right: parent.right; margins: 8 }
+      anchors { top: parent.top; right: parent.right; margins: Theme.panelInset }
       width: Theme.controlWidth
       height: col.implicitHeight + 24
       radius: 20
-      color: Qt.alpha(Theme.base, 0.80)
+      color: Qt.alpha(Theme.base, Theme.panelAlpha)
       border { color: Qt.alpha(Theme.text, 0.12); width: 1 }
       focus: true
       Keys.onEscapePressed: ControlState.open = false
@@ -101,8 +101,8 @@ LazyLoader {
             Tile {
               width: parent.width
               glyph: ""
-              title: "Do Not Disturb"
-              status: Notifications.dnd ? "On" : "Off"
+              title: "Focus"
+              status: Notifications.dnd ? "Do Not Disturb" : "Off"
               on: Notifications.dnd
               onToggled: Notifications.dnd = !Notifications.dnd
             }
@@ -110,7 +110,7 @@ LazyLoader {
               width: parent.width
               glyph: "✦"
               title: "Ask vibe"
-              status: AgentState.running ? AgentState.status : "Change the desktop"
+              status: AgentState.running ? AgentState.status : "Edit desktop"
               on: AgentState.running
               onToggled: { ControlState.open = false; AgentState.open = true; }
             }
@@ -216,14 +216,15 @@ LazyLoader {
                 readonly property int count: PowerProfiles.hasPerformanceProfile ? 3 : 2
                 width: (parent.width - 6 * (count - 1)) / count; height: 30; radius: 10
                 visible: modelData[2] !== PowerProfile.Performance || PowerProfiles.hasPerformanceProfile
-                color: sel ? Theme.accent : ph.hovered ? Qt.alpha(Theme.text, 0.16) : Qt.alpha(Theme.text, 0.10)
+                color: sel ? Qt.alpha(Theme.text, 0.22) : ph.hovered ? Qt.alpha(Theme.text, 0.14) : Qt.alpha(Theme.text, 0.07)
+                border { color: sel ? Qt.alpha(Theme.text, 0.25) : "transparent"; width: 1 }
                 Row {
                   anchors.centerIn: parent
                   spacing: 5
-                  Glyph { glyph: modelData[0]; size: 11; color: parent.parent.sel ? Theme.base : Theme.text; anchors.verticalCenter: parent.verticalCenter }
+                  Glyph { glyph: modelData[0]; size: 11; color: Theme.text; anchors.verticalCenter: parent.verticalCenter }
                   Text {
                     text: modelData[1]
-                    color: parent.parent.sel ? Theme.base : Theme.text
+                    color: Theme.text
                     font { family: Theme.uiFont; pixelSize: Theme.fontSize - 3; weight: Font.Medium }
                   }
                 }

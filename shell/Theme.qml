@@ -17,6 +17,8 @@ Singleton {
   readonly property int fontSize: 12              // small and dense: the owner prefers it
   readonly property int barHeight: Config.look === "mac" ? 24 : 30
   readonly property int radius: 10
+  readonly property int panelInset: 10          // floating panels from the screen edges and the bar
+  readonly property real panelAlpha: 0.86       // floating panels' fill (blur shows through the rest)
 
   readonly property color barColor: Qt.alpha(base, Config.look === "mac" ? 0.55 : 0.72)   // see-through: the wallpaper shows
 
@@ -44,7 +46,6 @@ Singleton {
   readonly property int notifyMaxBanners: 4
 
   readonly property int hudWidth: 400     // the vibe HUD card
-  readonly property int hudGap: 10
 
   readonly property int searchWidth: 420
   readonly property int searchHeight: 24

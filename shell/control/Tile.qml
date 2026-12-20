@@ -13,7 +13,7 @@ Rectangle {
   property bool available: true
   signal toggled()
   implicitHeight: 52
-  radius: 14
+  radius: 12
   color: hov.hovered && available ? Qt.alpha(Theme.text, 0.16) : Qt.alpha(Theme.text, 0.10)
   opacity: available ? 1 : 0.5
   HoverHandler { id: hov }
@@ -31,13 +31,13 @@ Rectangle {
     Text {
       width: parent.width; elide: Text.ElideRight
       text: t.title; color: Theme.text
-      font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1; weight: Font.DemiBold }
+      font { family: Theme.uiFont; pixelSize: Theme.fontSize; weight: Font.DemiBold }
     }
     Text {
       width: parent.width; elide: Text.ElideRight
       visible: text !== ""
       text: t.status; color: Theme.subtext
-      font { family: Theme.uiFont; pixelSize: Theme.fontSize - 3 }
+      font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 }
     }
   }
 }

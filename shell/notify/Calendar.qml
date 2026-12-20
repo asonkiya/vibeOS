@@ -74,7 +74,7 @@ Column {
         Text {
           anchors.centerIn: parent
           text: modelData.getDate()
-          color: parent.isToday ? Theme.base : modelData.getMonth() === cal.month ? Theme.text : Qt.alpha(Theme.text, 0.3)
+          color: parent.isToday ? Theme.base : modelData.getMonth() === cal.month ? Theme.text : Qt.alpha(Theme.text, 0.38)
           font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1; weight: parent.isToday ? Font.Bold : Font.Normal }
         }
       }

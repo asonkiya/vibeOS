@@ -14,7 +14,7 @@ Rectangle {
   readonly property var actions: n.actions.filter(a => a.identifier !== "default")
   implicitHeight: col.implicitHeight + 24
   radius: 16
-  color: Qt.alpha(Theme.surface, 0.78)
+  color: Qt.alpha(Theme.surface, 0.88)
   border { color: n.urgency === NotificationUrgency.Critical ? Qt.alpha(Theme.urgent, 0.7) : Qt.alpha(Theme.text, 0.12); width: 1 }
   HoverHandler { id: hover }
   TapHandler { onTapped: Notifications.activate(card.n) }

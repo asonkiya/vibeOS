@@ -29,20 +29,20 @@ ListView {
           visible: row.modelData.vibe
           text: "✦"
           color: row.dim ? Theme.overlay : Theme.accent
-          font { family: Theme.font; pixelSize: Theme.fontSize - 2 }
+          font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2 }
         }
         Text {
           width: parent.width - 20
           text: row.modelData.subject.replace(/^vibe: /, "")
           elide: Text.ElideRight
           color: row.dim ? Theme.subtext : Theme.text
-          font { family: Theme.font; pixelSize: Theme.fontSize - 1; strikeout: row.modelData.reverted }
+          font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1; strikeout: row.modelData.reverted }
         }
       }
       Text {
         text: `${row.modelData.short} · ${row.modelData.when}${row.modelData.reverted ? " · undone" : ""}`
         color: Theme.overlay
-        font { family: Theme.font; pixelSize: Theme.fontSize - 4 }
+        font { family: Theme.uiFont; pixelSize: Theme.fontSize - 4 }
       }
     }
     HudButton {

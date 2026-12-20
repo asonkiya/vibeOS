@@ -25,10 +25,10 @@ LazyLoader {
 
     Rectangle {
       id: panel
-      anchors { top: parent.top; right: parent.right; bottom: parent.bottom; margins: 8 }
+      anchors { top: parent.top; right: parent.right; bottom: parent.bottom; margins: Theme.panelInset }
       width: Theme.notifyWidth + 24
       radius: 20
-      color: Qt.alpha(Theme.base, 0.80)
+      color: Qt.alpha(Theme.base, Theme.panelAlpha)
       border { color: Qt.alpha(Theme.text, 0.12); width: 1 }
       focus: true
       Keys.onEscapePressed: Notifications.centerOpen = false

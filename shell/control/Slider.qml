@@ -23,7 +23,7 @@ Rectangle {
   Glyph {
     x: 9; anchors.verticalCenter: parent.verticalCenter
     glyph: s.glyph
-    size: Theme.fontSize - 1
+    size: Theme.fontSize + 1
     color: Theme.base
     TapHandler { onTapped: s.glyphClicked() }
   }

@@ -20,7 +20,7 @@ ListView {
     text: "Ask for a change: \"make the bar float\", \"warmer colours\",\n\"put a CPU meter next to the clock\".\nIt appears as soon as the file is saved."
     color: Theme.subtext
     lineHeight: 1.3
-    font { family: Theme.font; pixelSize: Theme.fontSize - 2 }
+    font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2 }
   }
 
   delegate: Loader {
@@ -77,7 +77,7 @@ ListView {
           x: 12; y: 8; width: parent.width - 24
           text: e.text; wrapMode: Text.Wrap
           color: Theme.text
-          font { family: Theme.font; pixelSize: Theme.fontSize }
+          font { family: Theme.uiFont; pixelSize: Theme.fontSize }
         }
       }
     }
@@ -90,7 +90,7 @@ ListView {
         width: 52
         text: e.verb
         color: e.verb === "edit" ? Theme.accent : Theme.overlay
-        font { family: Theme.font; pixelSize: Theme.fontSize - 3; bold: e.verb === "edit" }
+        font { family: Theme.uiFont; pixelSize: Theme.fontSize - 3; bold: e.verb === "edit" }
       }
       Small { width: parent.width - 60; text: e.what; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
     }
@@ -100,7 +100,7 @@ ListView {
     Text {
       text: e.text; wrapMode: Text.Wrap
       color: Theme.text
-      font { family: Theme.font; pixelSize: Theme.fontSize - 1 }
+      font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 }
     }
   }
   Component {
@@ -112,7 +112,7 @@ ListView {
         visible: e.text !== ""
         text: e.text; wrapMode: Text.Wrap
         color: Theme.text
-        font { family: Theme.font; pixelSize: Theme.fontSize - 1 }
+        font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 }
       }
       Row {
         spacing: 8
@@ -137,7 +137,7 @@ ListView {
     Text {
       text: "✗ " + e.text; wrapMode: Text.Wrap
       color: Theme.urgent
-      font { family: Theme.font; pixelSize: Theme.fontSize - 2 }
+      font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2 }
     }
   }
   Component {

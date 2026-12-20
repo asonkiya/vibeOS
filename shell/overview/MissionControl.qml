@@ -20,7 +20,7 @@ LazyLoader {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
     WlrLayershell.namespace: "vibeos-overview"
-    color: Qt.rgba(0, 0, 0, 0.42)
+    color: Qt.rgba(0, 0, 0, 0.30)
 
     readonly property var ws: Hyprland.focusedWorkspace
     readonly property var workspaces: Hyprland.workspaces.values.filter(w => w.id > 0).sort((a, b) => a.id - b.id)
@@ -155,7 +155,7 @@ LazyLoader {
           width: parent.width; height: parent.height - 24
           radius: 10
           color: Qt.alpha(Theme.surface, 0.8)
-          border { color: cell.hot ? Theme.accent : "transparent"; width: 2 }
+          border { color: cell.hot ? Theme.accent : Qt.alpha(Theme.text, 0.12); width: cell.hot ? 2 : 1 }
           ScreencopyView {
             anchors.fill: parent
             captureSource: cell.modelData.wayland

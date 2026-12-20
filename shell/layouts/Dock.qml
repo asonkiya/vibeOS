@@ -100,7 +100,7 @@ Variants {
       width: row.width + 2 * Theme.dockPad
       height: Theme.dockIcon + 2 * Theme.dockPad
       radius: Theme.dockIcon / 2.2
-      color: Qt.alpha(Theme.base, 0.40)
+      color: Qt.alpha(Theme.base, 0.50)
       border { color: Qt.alpha(Theme.text, 0.16); width: 1 }
 
       Row {
@@ -168,7 +168,7 @@ Variants {
               anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.top; bottomMargin: parent.width - parent.height + 10 }
               width: label.implicitWidth + 16; height: label.implicitHeight + 8
               radius: 6
-              color: Qt.alpha(Theme.base, 0.9)
+              color: Qt.alpha(Theme.base, 0.96)
               border { color: Qt.alpha(Theme.text, 0.12); width: 1 }
               Text {
                 id: label

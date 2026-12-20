@@ -12,7 +12,7 @@ LazyLoader {
     id: win
     screen: Quickshell.screens[0]
     anchors { top: true; right: true; bottom: true }
-    implicitWidth: Theme.hudWidth + 2 * Theme.hudGap
+    implicitWidth: Theme.hudWidth + 2 * Theme.panelInset
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0                      // float over windows, below the bar
     WlrLayershell.layer: WlrLayer.Overlay
@@ -22,9 +22,9 @@ LazyLoader {
 
     Rectangle {
       id: card
-      anchors { fill: parent; margins: Theme.hudGap }
+      anchors { fill: parent; margins: Theme.panelInset }
       radius: Theme.radius + 4
-      color: Theme.base
+      color: Qt.alpha(Theme.base, Theme.panelAlpha)
       border { color: AgentState.running ? Theme.accent : Theme.overlay; width: 1 }
       Behavior on border.color { ColorAnimation { duration: 200 } }
 
@@ -39,13 +39,13 @@ LazyLoader {
           Text {
             text: "✦ vibe"
             color: Theme.accent
-            font { family: Theme.font; pixelSize: Theme.fontSize + 2; bold: true }
+            font { family: Theme.uiFont; pixelSize: Theme.fontSize + 2; bold: true }
           }
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: AgentState.running ? AgentState.status : (AgentState.reloadError ? "shell error" : "ready")
             color: AgentState.reloadError && !AgentState.running ? Theme.urgent : Theme.subtext
-            font { family: Theme.font; pixelSize: Theme.fontSize - 2 }
+            font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2 }
           }
         }
         Row {
@@ -74,7 +74,7 @@ LazyLoader {
             width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight
             text: "The last edit didn't load; you're seeing the version before it.\n" + AgentState.reloadCause
             color: Theme.text
-            font { family: Theme.font; pixelSize: Theme.fontSize - 2 }
+            font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2 }
           }
           Row {
             spacing: 6
@@ -112,7 +112,7 @@ LazyLoader {
           readOnly: AgentState.running
           color: Theme.text
           selectionColor: Theme.accent
-          font { family: Theme.font; pixelSize: Theme.fontSize }
+          font { family: Theme.uiFont; pixelSize: Theme.fontSize }
           Text {
             visible: !parent.text
             text: AgentState.running ? "Working…" : "Change anything about this desktop"
@@ -134,7 +134,7 @@ LazyLoader {
         text: "Enter send · Tab changes · Esc close · every change is one undo"
         color: Theme.overlay
         elide: Text.ElideRight
-        font { family: Theme.font; pixelSize: Theme.fontSize - 4 }
+        font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2 }
       }
     }
   }

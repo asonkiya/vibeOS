@@ -45,12 +45,12 @@ LazyLoader {
 
     Rectangle {
       id: box
-      width: Theme.searchWidth + (win.spotlight ? 160 : 0)
+      width: Theme.searchWidth + (win.spotlight ? 220 : 0)
       height: col.implicitHeight + 12
       x: (parent.width - width) / 2
       y: win.spotlight ? parent.height * 0.22 : Theme.searchTop
       radius: win.spotlight ? 16 : Theme.radius + 2
-      color: Config.look === "mac" ? Qt.alpha(Theme.base, 0.88) : Theme.base
+      color: Config.look === "mac" ? Qt.alpha(Theme.base, 0.94) : Theme.base
       border.color: win.spotlight ? Qt.alpha(Theme.text, 0.14) : Theme.accent
       border.width: 1
       MouseArea { anchors.fill: parent }   // swallow clicks inside the box
@@ -104,14 +104,14 @@ LazyLoader {
           Rectangle {
             required property var modelData
             required property int index
-            width: col.width; height: win.spotlight ? 42 : 36
+            width: col.width; height: win.spotlight ? 38 : 34
             radius: Theme.radius - 2
             color: index !== win.selected ? "transparent"
                  : Config.look === "mac" ? Qt.alpha(Theme.accent, 0.35) : Theme.surface
 
             IconImage {
               x: 10 + (44 - implicitSize) / 2; anchors.verticalCenter: parent.verticalCenter
-              implicitSize: 26
+              implicitSize: 22
               visible: !!modelData.icon
               source: modelData.icon ? Quickshell.iconPath(modelData.icon, true) : ""
             }

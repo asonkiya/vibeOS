@@ -9,7 +9,7 @@ PanelWindow {
   id: win
   screen: Quickshell.screens[0]
   anchors { top: true; right: true }
-  margins { top: 6; right: 6 }
+  margins { top: Theme.panelInset - 6; right: Theme.panelInset - 6 }
   exclusiveZone: 0
   implicitWidth: Theme.notifyWidth + 12
   implicitHeight: Math.max(1, stack.implicitHeight + 12)
