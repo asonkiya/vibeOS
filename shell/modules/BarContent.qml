@@ -21,6 +21,8 @@ Item {
     id: search
     visible: parent.showSearch
     anchors.centerIn: parent
+    // Narrow screens: shrink to the room between the two sides.
+    width: Math.min(implicitWidth, parent.width - 2 * parent.side - 48)
   }
   Row {
     id: right

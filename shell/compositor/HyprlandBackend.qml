@@ -1,8 +1,7 @@
 import Quickshell
 import Quickshell.Hyprland
 
-// UNTESTED at runtime: Hyprland needs a GPU, so this waits for the VM.
-// Since 0.55 `dispatch` takes a Lua expression (as `hyprctl dispatch` does),
+// Tested on Hyprland 0.57.2 in the VM. Since 0.55 `dispatch` takes a Lua expression (as `hyprctl dispatch` does),
 // not the old "workspace 2" form. Names are checked against 0.57.2 in
 // research/hyprland-0.57.2-lua-api.md.
 Scope {
@@ -19,4 +18,6 @@ Scope {
   function focusDirection(dir: string): void { lua(`hl.dsp.focus({ direction = "${dir}" })`); }
   function toggleFullscreen(): void { lua("hl.dsp.window.fullscreen()"); }
   function closeWindow(): void { lua("hl.dsp.window.close()"); }
+  // The submap is defined in compositor/hyprland.lua.
+  function keyGrab(name: string): void { lua(`hl.dsp.submap(${JSON.stringify(name || "reset")})`); }
 }

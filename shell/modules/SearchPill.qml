@@ -17,6 +17,7 @@ Rectangle {
   }
   Text {
     anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+    visible: parent.width > 260
     text: "Super Space"
     color: Theme.overlay
     font { family: Theme.font; pixelSize: Theme.fontSize - 3 }

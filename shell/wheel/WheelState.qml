@@ -30,6 +30,8 @@ Singleton {
   }
   property string litCode: ""
   property bool held: false           // a modifier was down at the last press: stay open
+  property bool yielding: false       // the wheel lets go of the keyboard (see focusMove)
+  property string pendingFocus: ""
 
   readonly property var data: {
     try { return JSON.parse(file.text()); }
@@ -52,10 +54,17 @@ Singleton {
   FileView { id: file; path: Qt.resolvedUrl("wheel.json"); blockLoading: true; watchChanges: true; onFileChanged: reload() }
 
   function open(l: string): void {
+    if (state === "hidden") Compositor.keyGrab("vibeos-wheel");
     layer = l || "_top"; litCode = "";
     state = "pending"; hold.restart();
   }
-  function close(): void { hold.stop(); state = "hidden"; litCode = ""; }
+  function close(): void {
+    if (state !== "hidden") Compositor.keyGrab("");
+    hold.stop(); state = "hidden"; litCode = "";
+  }
+  // The held modifier went up. Ends a held session; one released before any
+  // press (the binding's own chord) leaves the wheel open for a tap.
+  function release(): void { if (state === "quiet") close(); }
 
   // A key went down on the wheel (or a binding reported one over IPC).
   function press(code: string, modifierHeld: bool): void {
@@ -75,8 +84,22 @@ Singleton {
     const shell = Quickshell.shellDir;
     if (it.run) Quickshell.execDetached({ command: ["sh", "-c", it.run], environment: { VIBEOS_SHELL: shell } });
     else if (it.workspace) Compositor.focusWorkspace(it.workspace);
+    else if (it.compositor && it.compositor.startsWith("focus ") && state !== "hidden") focusMove(it.compositor);
     else if (it.compositor) Compositor.command(it.compositor);
     else if (it.invoke) Bus.invoke(it.invoke.id, it.invoke.action);
+  }
+
+  // Window focus can't reliably move while the wheel holds the keyboard:
+  // release it, move focus once the compositor has seen that, take it back.
+  function focusMove(verb: string): void {
+    pendingFocus = verb; yielding = true; yieldStep.restart();
+  }
+  Timer {
+    id: yieldStep; interval: WheelTheme.yieldMs
+    onTriggered: {
+      if (root.pendingFocus) { Compositor.command(root.pendingFocus); root.pendingFocus = ""; restart(); }
+      else root.yielding = false;
+    }
   }
 
   Timer { id: hold; interval: WheelTheme.holdMs; onTriggered: if (root.state === "pending") root.state = "full" }
@@ -88,6 +111,7 @@ Singleton {
     function open(layer: string): void { root.open(layer); }
     function press(code: string): void { root.press(code, true); }
     function close(): void { root.close(); }
+    function release(): void { root.release(); }
     function setMode(mode: string): void { root.mode = mode; }
     function state(): string { return `${root.state} ${root.mode}/${root.layer}`; }
   }

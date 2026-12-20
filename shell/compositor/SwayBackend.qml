@@ -10,4 +10,6 @@ Scope {
   function focusDirection(dir: string): void { I3.dispatch(`focus ${dir}`); }
   function toggleFullscreen(): void { I3.dispatch("fullscreen toggle"); }
   function closeWindow(): void { I3.dispatch("kill"); }
+  // dev/sway.conf binds nothing the wheel needs, so no mode is needed.
+  function keyGrab(name: string): void {}
 }

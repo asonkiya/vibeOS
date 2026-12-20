@@ -15,7 +15,9 @@ LazyLoader {
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    // Let go for a moment while WheelState moves window focus: under a layer
+    // holding the keyboard, Hyprland 0.57 moves focus once and then sticks.
+    WlrLayershell.keyboardFocus: WheelState.yielding ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
     WlrLayershell.namespace: "vibeos-wheel"
     color: "transparent"
 
@@ -61,9 +63,7 @@ LazyLoader {
       Keys.onReleased: e => {
         if (!win.modifierKeys.includes(e.key) || e.isAutoRepeat) return;
         win.heldMods = win.heldMods.filter(k => k !== e.key);
-        // Releasing the layer key ends a held session; one released before
-        // any press (the binding's own chord) does not.
-        if (WheelState.state === "quiet") WheelState.close();
+        WheelState.release();
       }
     }
 
@@ -81,6 +81,7 @@ LazyLoader {
 
       // Vignette: radial darkening centred on the wheel, gone by vignetteEnd × R.
       Shape {
+        id: vignette
         anchors.fill: parent
         opacity: win.quiet ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: WheelTheme.quietFadeMs } }
@@ -88,13 +89,13 @@ LazyLoader {
         ShapePath {
           strokeColor: "transparent"
           fillGradient: RadialGradient {
-            centerX: win.cx; centerY: win.cy; centerRadius: parent.vr
+            centerX: win.cx; centerY: win.cy; centerRadius: vignette.vr
             focalX: win.cx; focalY: win.cy
             GradientStop { position: 0; color: Qt.rgba(0, 0, 0, WheelTheme.vignetteCenter) }
             GradientStop { position: 1 / WheelTheme.vignetteEnd; color: Qt.rgba(0, 0, 0, WheelTheme.vignetteAtR) }
             GradientStop { position: 1; color: "transparent" }
           }
-          PathAngleArc { centerX: win.cx; centerY: win.cy; radiusX: parent.parent.vr; radiusY: parent.parent.vr
+          PathAngleArc { centerX: win.cx; centerY: win.cy; radiusX: vignette.vr; radiusY: vignette.vr
                          startAngle: 0; sweepAngle: 360 }
         }
       }

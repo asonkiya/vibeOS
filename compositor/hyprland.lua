@@ -22,6 +22,11 @@ local mod   = "SUPER"
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 
+-- Per-machine settings that don't belong in the repo (monitor modes, mostly),
+-- loaded after the defaults so they override. Optional.
+local localcfg = home .. "/.config/hypr/local.lua"
+if io.open(localcfg) then dofile(localcfg) end
+
 -- The bus first (the shell retries until it appears), then the shell.
 hl.on("hyprland.start", function()
     hl.exec_cmd(repo .. "/bus/vibeos-bus serve")
@@ -60,7 +65,7 @@ hl.layer_rule({ name = "vibeos-wheel", match = { namespace = "^vibeos-wheel$" },
 hl.layer_rule({ name = "vibeos-launcher", match = { namespace = "^vibeos-launcher$" }, no_anim = true })
 
 -- Keys. Shell features are IPC calls; the wheel and launcher take the
--- keyboard themselves once open, so no submaps are needed here.
+-- keyboard themselves once open.
 hl.bind(mod .. " + SPACE",  hl.dsp.exec_cmd(qs .. " ipc call launcher toggle"))
 hl.bind(mod .. " + W",      hl.dsp.exec_cmd(qs .. " ipc call wheel open _top"))
 hl.bind(mod .. " + RETURN", hl.dsp.exec_cmd(term))
@@ -68,6 +73,15 @@ hl.bind(mod .. " + Q",      hl.dsp.window.close())
 hl.bind(mod .. " + F",      hl.dsp.window.fullscreen())
 hl.bind(mod .. " + V",      hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mod .. " + SHIFT + R", hl.dsp.reload_config())
+
+-- While the wheel is open the shell puts Hyprland in this submap: with Super
+-- held, Super+key binds above would otherwise take the wheel's keys. Nothing
+-- is bound here but Super's release, which the wheel cannot see (Super went
+-- down before it had the keyboard); everything else reaches the wheel.
+hl.define_submap("vibeos-wheel", function()
+    hl.bind(mod .. " + SUPER_L", hl.dsp.exec_cmd(qs .. " ipc call wheel release"), { release = true })
+    hl.bind(mod .. " + SUPER_R", hl.dsp.exec_cmd(qs .. " ipc call wheel release"), { release = true })
+end)
 
 for key, dir in pairs({ H = "left", J = "down", K = "up", L = "right" }) do
     hl.bind(mod .. " + " .. key, hl.dsp.focus({ direction = dir }))

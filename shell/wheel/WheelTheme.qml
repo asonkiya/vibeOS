@@ -40,6 +40,7 @@ Singleton {
 
   // Appear
   readonly property int holdMs: 400          // nothing shows if a key comes sooner
+  readonly property int yieldMs: 50          // keyboard let go per window-focus move (WheelState)
   readonly property int appearMs: 120
   readonly property real appearScale: 0.96
 

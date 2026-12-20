@@ -24,5 +24,6 @@ sudo pacman -S --needed --noconfirm quickshell openssh
 sudo systemctl enable --now sshd
 sudo ufw allow ssh || true
 
+[[ -e ~/.config/hypr/local.lua ]] || curl -fsSL "$BASE/local.lua" -o ~/.config/hypr/local.lua
 ./vibeOS/install.sh
 echo "bootstrap done. VM address: $(ip -4 -o addr show scope global | awk '{print $4}' | head -1)"
