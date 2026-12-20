@@ -80,7 +80,8 @@ case "$cmd" in
     scp -q "$b" "$HOST:/tmp/vibeOS.bundle"
     ssh "$HOST" 'cd ~/vibeOS && { [ -z "$(git status --porcelain)" ] || git stash push -q -u -m "vm/vm sync $(date +%F-%T)"; } && git pull -q --ff-only /tmp/vibeOS.bundle master && git log --oneline -1'
     rm -rf "$(dirname "$b")"
-    # Quickshell misses files replaced by git; ask for the reload.
-    sh_ "qs -p ~/vibeOS/shell ipc call dev reload" >/dev/null 2>&1 || true ;;
+    # Quickshell misses files git replaces, and Hyprland can catch hyprland.lua
+    # mid-replace and keep a "cannot open" error: reload both.
+    sh_ "sleep 0.3; qs -p ~/vibeOS/shell ipc call dev reload; hyprctl dispatch 'hl.dsp.reload_config()'" >/dev/null 2>&1 || true ;;
   *) sed -n '2,17p' "$0"; exit 1 ;;
 esac

@@ -72,6 +72,14 @@ def reload_shell():
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def reload_compositor():
+    """git replaces files by deleting and rewriting them; Hyprland's auto-reload
+    can fire in between and keep a "cannot open hyprland.lua" error until the
+    next reload. So after git touches compositor/, reload Hyprland ourselves."""
+    subprocess.Popen(["hyprctl", "dispatch", "hl.dsp.reload_config()"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def run_claude(prompt):
     """Stream one Claude Code run into the feed. Returns (ok, files, text)."""
     exe = claude_bin()
@@ -184,6 +192,9 @@ def undo(sha):
         emit(t="error", text="Couldn't undo " + sha[:7] + ": " + (r.stderr or r.stdout).strip()[-300:])
     else:
         reload_shell()
+        if any(f.startswith("compositor/") for f in git("show", "--name-only", "--format=", "HEAD").split()):
+            time.sleep(0.2)
+            reload_compositor()
         emit(t="undo", sha=sha[:7], subject=git("log", "-1", "--format=%s", sha).strip())
 
 
