@@ -23,9 +23,13 @@ LazyLoader {
 
     readonly property bool spotlight: Config.launcherMode === "spotlight"
     // Whatever was typed can also go to the vibe agent, as the last result.
-    readonly property var results: field.text.trim()
-      ? [...Fuzzy.rank(Providers.all, field.text, 7), Providers.ask(field.text)]
-      : Fuzzy.rank(Providers.all, field.text, 8)
+    // A sum first (if it is one), then matches, then the web and the vibe agent.
+    readonly property var results: {
+      const q = field.text;
+      if (!q.trim()) return Fuzzy.rank(Providers.all, q, 8);
+      const c = Providers.calc(q);
+      return [...(c ? [c] : []), ...Fuzzy.rank(Providers.all, q, c ? 5 : 6), Providers.web(q), Providers.ask(q)];
+    }
     property int selected: 0
     onResultsChanged: selected = 0
 
@@ -112,9 +116,17 @@ LazyLoader {
               source: modelData.icon ? Quickshell.iconPath(modelData.icon, true) : ""
             }
             Text {
+              x: 10; width: 44; anchors.verticalCenter: parent.verticalCenter
+              visible: !modelData.icon && !!modelData.glyph
+              horizontalAlignment: Text.AlignHCenter
+              text: modelData.glyph || ""
+              color: index === win.selected ? Theme.text : Theme.subtext
+              font { family: "Font Awesome 7 Free"; styleName: "Solid"; pixelSize: 17 }
+            }
+            Text {
               id: tag
               x: 10; width: 44; anchors.verticalCenter: parent.verticalCenter
-              visible: !modelData.icon
+              visible: !modelData.icon && !modelData.glyph
               text: modelData.tag
               color: index === win.selected ? Theme.accent : Theme.overlay
               font { family: Theme.font; pixelSize: Theme.fontSize - 3 }

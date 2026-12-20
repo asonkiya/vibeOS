@@ -12,7 +12,7 @@ Singleton {
   readonly property var apps: DesktopEntries.applications.values
     .filter(e => !e.noDisplay)
     .map(e => ({ title: e.name, subtitle: e.comment || e.genericName || "", tag: "app", icon: e.icon,
-                 run: () => e.execute() }))
+                 boost: Recents.boost(e.id), run: () => { Recents.record(e.id); e.execute(); } }))
 
   readonly property var workspaces: Compositor.workspaces.map(w => ({
     title: `Workspace ${w.name}`, subtitle: w.focused ? "current" : "", tag: "go",
@@ -32,9 +32,26 @@ Singleton {
       run: () => Quickshell.reload(false) },
   ]
 
+  // Arithmetic typed into search: "12*7", "(3+4)^2", "1500*0.2". Only digits
+  // and operators reach eval. Return copies the answer.
+  function calc(text) {
+    const q = text.trim().replace(/,/g, "").replace(/×/g, "*").replace(/÷/g, "/");
+    if (!/^[0-9+\-*/().^%\s]+$/.test(q) || !/[+\-*/^%]/.test(q) || !/\d/.test(q)) return null;
+    let v;
+    try { v = Function(`"use strict"; return (${q.replace(/\^/g, "**")});`)(); } catch (e) { return null; }
+    if (typeof v !== "number" || !isFinite(v)) return null;
+    const out = String(Number(v.toPrecision(12)));
+    return { title: `= ${out}`, subtitle: `${text.trim()}  ·  Return copies it`, tag: "calc", glyph: "\uf1ec",
+             run: () => Quickshell.execDetached(["wl-copy", out]) };
+  }
+  function web(text) {
+    return { title: `Search the web for “${text.trim()}”`, subtitle: "Google", tag: "web", glyph: "\uf0ac",
+             run: () => Qt.openUrlExternally("https://www.google.com/search?q=" + encodeURIComponent(text.trim())) };
+  }
+
   // The launcher's last result: hand the query to the vibe HUD's agent.
   function ask(text) {
-    return { title: `Ask vibe: ${text}`, subtitle: "change the desktop", tag: "vibe",
+    return { title: `Ask vibe: ${text}`, subtitle: "change the desktop", tag: "vibe", glyph: "\u2726",
              run: () => { AgentState.ask(text); AgentState.open = true; } };
   }
 

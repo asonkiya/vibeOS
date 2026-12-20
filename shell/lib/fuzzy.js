@@ -18,12 +18,14 @@ function score(query, text) {
   return s - t.length * 0.05;   // shorter wins a tie
 }
 
-// items: [{ title, subtitle?, ... }]. Best first; title matches beat subtitle ones.
+// items: [{ title, subtitle?, boost?, ... }]. Best first; title matches beat
+// subtitle ones; `boost` (e.g. how often it's launched) adds to any match and
+// orders the list when the query is empty.
 function rank(items, query, limit) {
   const out = [];
   for (const it of items) {
     const s = Math.max(score(query, it.title), score(query, it.subtitle || "") * 0.5);
-    if (s > 0 || !query) out.push({ item: it, s: s });
+    if (s > 0 || !query) out.push({ item: it, s: s + (it.boost || 0) });
   }
   out.sort((a, b) => b.s - a.s);
   return out.slice(0, limit).map(r => r.item);
