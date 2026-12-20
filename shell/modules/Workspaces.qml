@@ -14,7 +14,7 @@ Row {
       implicitHeight: 20
       radius: Theme.radius
       color: modelData.urgent ? Theme.urgent
-           : modelData.focused ? Theme.accent : Theme.surface
+           : modelData.focused ? Theme.workspaceActive : Theme.surface
       Behavior on implicitWidth { NumberAnimation { duration: 120 } }
 
       Text {

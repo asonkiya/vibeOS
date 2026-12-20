@@ -10,6 +10,7 @@ Singleton {
   readonly property color subtext: "#a6adc8"
   readonly property color accent: "#89b4fa"
   readonly property color urgent: "#f38ba8"
+  readonly property color workspaceActive: "#fab387"   // focused workspace pill (orange)
 
   readonly property string font: "JetBrains Mono"
   readonly property int fontSize: 13
