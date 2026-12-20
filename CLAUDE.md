@@ -1,6 +1,6 @@
 # vibeOS
 
-A Linux desktop whose look, layout and behaviour can be reworked on the spot, by editing code that reloads live. Status as of 2026-12-18: milestones 1-4 and 6 done in a local Docker dev box (headless Sway + Quickshell): bar, launcher, wheel HUD, and the bus to adaptive-ui with a mock surface. Milestone 5 (the VM with real Hyprland) is next and needs the owner. See "Dev loop" and "Map" below and the findings at the end of `HANDOFF.md`.
+A Linux desktop whose look, layout and behaviour can be reworked on the spot, by editing code that reloads live. Status as of 2026-12-20: milestones 1-6 done. Bar, launcher, wheel HUD and the bus to adaptive-ui (mock surface) were built in a local Docker dev box (headless Sway) and now run on real Hyprland 0.57.2 in a Parallels VM (Omarchy 4.6.1 ARM, see "VM" below). See "Dev loop" and "Map" below and the findings at the end of `HANDOFF.md`.
 
 Read in this order:
 1. `HANDOFF.md`: how to set up the development environment and the agent loop, and what to build first.
@@ -72,10 +72,16 @@ Edit files under `shell/` and save; the shell reloads in ~80 ms. Other commands:
 
 IPC targets (`qs -p shell ipc show`): `dev` (reload, barMode), `launcher` (open/close/toggle/isOpen), `wheel` (open/press/close/setMode/state), `bus` (state, invoke).
 
+## VM (real Hyprland)
+
+Parallels VM `vibeos`, made by `vm/make-vm.sh` (unattended Omarchy install from a cidata disk, deferred provisioning: no credentials in the repo). User `ahriman`, `ssh ahriman@10.211.55.9` with the Mac's key; repo at `~/vibeOS`. In an SSH session run `. ~/.vibeos-env` first (Wayland/Hyprland env), then `hyprctl ...` and `qs -p ~/vibeOS/shell ipc ...` work. Push edits with `rsync -a shell compositor ahriman@10.211.55.9:vibeOS/`: both Quickshell and Hyprland reload on their own. Screenshot: `prlctl capture vibeos --file F.png`. Real key events: `prlctl send-key-event vibeos -k CODE -e press|release`, codes are evdev+8 (W=25, 2=11, Return=36, Space=65) except Super = 115. Snapshots: "fresh install", "bootstrapped" (`prlctl snapshot-list vibeos`).
+
+Verified there (2026-12-20): shell dispatch (workspace, focus, fullscreen); Super+W/Space/Return binds; wheel hold/tap/fast with real keys (needs the `vibeos-wheel` submap, see `compositor/hyprland.lua`); launcher typing and launching; Hyprland auto-reload on atomic save through the symlink; Quickshell reload on save.
+
 ## Unverified, check before relying on it
 
-- Runtime plugin loading. Per the v0.57.2 source (not run): `hyprctl eval '<lua>'`, `hyprctl repl`, `hyprctl reload` and `hyprctl reload full-reset` exist (there is no `config full-reload`), and the Lua config auto-reloads on save (inotify `IN_CLOSE_WRITE`, follows symlinks; `misc.disable_autoreload`). Whether that catches atomic saves, which broke Quickshell's watch in Docker, is untested.
-- Hyprland at runtime. It cannot run in Docker on a Mac (no DRM render node: Aquamarine finds no allocator, headless or nested in Sway), so `HyprlandBackend.qml`, the key bindings and layer rules have only passed `--verify-config`. Whether the Lua config auto-reloads on save is unknown.
+- Autostart: `hl.on("hyprland.start")` starting the bus and shell at login. In the VM they were started by hand into a session that began on Omarchy's config, which also autostarts Omarchy's own Quickshell shell (`/usr/share/omarchy/bin/omarchy-launch-shell`) and may still do so at the next login.
+- `hyprctl eval` / `hyprctl repl`, per the v0.57.2 source, not run.
 - Whether Quickshell installs via Nix in a *cloud* session (it does in local Docker on arm64).
 - Edit-to-visible on real Hyprland in the VM. Measured only in Docker (see `HANDOFF.md`).
 
