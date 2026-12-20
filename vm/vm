@@ -1,6 +1,6 @@
 #!/bin/bash
 # Look at and drive the vibeOS VM from the Mac, for agents (and people).
-# Coordinates are logical (the 1280x800 desktop), the same as in screenshots
+# Coordinates are logical (the 1600x1000 desktop at scale 1.6), the same as in screenshots
 # from `look`, so a point seen in a screenshot can be clicked as is.
 #
 #   vm/vm look [NAME]           screenshot at logical size -> dev/shots/vm-NAME.png, and `state`
