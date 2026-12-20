@@ -59,7 +59,7 @@ Edit files under `shell/` and save; the shell reloads in ~80 ms. Other commands:
 
 | Where | What | To customize |
 |---|---|---|
-| `shell/Config.qml` | Switches: `look` mac/vibe (menu bar + Spotlight vs pills + bar search), `barMode` panel/floating, `wallpaper`, `dock` | Add a switch here, read it where it matters |
+| `shell/Config.qml`, `shell/settings.json` | Switches with defaults in Config.qml, the owner's choices in settings.json (System Settings, Super+, writes it via `Config.set`): `look` mac/vibe, `barMode`, `wallpaper`, `dock`, `dockIcon`, `dockMagnify`, `hotCorners`, `idleLockMinutes` | New setting = a `pref("key", default)` line here, plus a row in `system/Settings.qml` |
 | `shell/Theme.qml`, `shell/wheel/WheelTheme.qml` | Every colour, size and time | Edit values; the wheel's mirror karabiner-config's `hud/Theme.swift` |
 | `shell/layouts/` | Where the bar sits (PanelBar, FloatingBar), the Wallpaper and the Dock | New placement = new file + a `Config` value; `Config.wallpaper`, `Config.dock`; pinned dock apps in `layouts/dock.json` |
 | `shell/modules/` | Bar pieces. `MacBarContent.qml` (look "mac"): ✦ menu, app name + app menu, battery, Control Center, search, clock (opens Notification Center). `BarContent.qml` (look "vibe"): pills, search pill | Add to the content file for the look |

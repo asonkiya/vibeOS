@@ -42,6 +42,8 @@ ShellRoot {
   Confirm {}
   About {}
   Shortcuts {}
+  Settings {}
+  IdleLock {}
   MissionControl {}
   ClipboardPanel {}
 }

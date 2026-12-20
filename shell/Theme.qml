@@ -22,10 +22,10 @@ Singleton {
 
   readonly property color barColor: Qt.alpha(base, Config.look === "mac" ? 0.55 : 0.72)   // see-through: the wallpaper shows
 
-  readonly property int dockIcon: 40
+  readonly property int dockIcon: Config.dockIcon     // set in System Settings
   readonly property int dockPad: 6
   readonly property int dockGap: 6           // between the dock and the screen edge
-  readonly property real dockMagnify: 1.5
+  readonly property real dockMagnify: Config.dockMagnify
   readonly property real dockMagnifyReach: 2.5   // icons either side that grow too
 
   readonly property int switcherIcon: 64

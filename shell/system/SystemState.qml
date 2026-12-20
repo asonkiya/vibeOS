@@ -10,6 +10,7 @@ Singleton {
   property bool menuOpen: false
   property bool aboutOpen: false
   property bool shortcutsOpen: false
+  property bool settingsOpen: false
   property string confirming: ""        // "restart" | "shutdown" | "logout" while asking
 
   readonly property var actions: ({
@@ -33,9 +34,10 @@ Singleton {
     function menu(): void { root.menuOpen = !root.menuOpen; }
     function about(): void { root.aboutOpen = !root.aboutOpen; }
     function shortcuts(): void { root.shortcutsOpen = !root.shortcutsOpen; }
+    function settings(): void { root.settingsOpen = !root.settingsOpen; }
     // Shows the confirmation only; nothing runs without a click on it.
     function ask(name: string): void { if (root.actions[name] && root.actions[name].ask) root.confirming = name; }
-    function cancel(): void { root.confirming = ""; root.menuOpen = false; root.aboutOpen = false; root.shortcutsOpen = false; }
+    function cancel(): void { root.confirming = ""; root.menuOpen = false; root.aboutOpen = false; root.shortcutsOpen = false; root.settingsOpen = false; }
     function state(): string {
       return JSON.stringify({ menu: root.menuOpen, about: root.aboutOpen, shortcuts: root.shortcutsOpen, confirming: root.confirming });
     }

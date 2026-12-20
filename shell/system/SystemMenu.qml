@@ -33,6 +33,8 @@ LazyLoader {
         x: 5; y: 5; width: parent.width - 10
         MenuItem { label: "About This vibeOS"; onTriggered: { SystemState.menuOpen = false; SystemState.aboutOpen = true; } }
         MenuSeparator {}
+        MenuItem { label: "System Settings…"; shortcut: "Super ,"; onTriggered: { SystemState.menuOpen = false; SystemState.settingsOpen = true; } }
+        MenuSeparator {}
         MenuItem { label: "Ask vibe…"; shortcut: "Super A"; onTriggered: { SystemState.menuOpen = false; AgentState.open = true; } }
         MenuItem { label: "Keyboard Shortcuts"; shortcut: "Super /"; onTriggered: { SystemState.menuOpen = false; SystemState.shortcutsOpen = true; } }
         MenuSeparator {}

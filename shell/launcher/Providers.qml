@@ -4,6 +4,7 @@ import QtQuick
 import qs.compositor
 import qs.bus
 import qs.vibe
+import qs.system
 
 // Everything the launcher can find. An item is
 //   { title, subtitle, tag, run: function, icon? (an icon name, shown instead of the tag) }
@@ -28,6 +29,8 @@ Singleton {
   }
 
   readonly property var commands: [
+    { title: "System Settings", subtitle: "wallpaper, dock, hot corners, lock", tag: "shell", glyph: "\uf013",
+      run: () => SystemState.settingsOpen = true },
     { title: "Reload shell", subtitle: "re-read every QML file", tag: "shell",
       run: () => Quickshell.reload(false) },
   ]
