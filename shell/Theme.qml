@@ -30,6 +30,9 @@ Singleton {
   readonly property int switcherPad: 20
   readonly property int switcherDelayMs: 150   // a quicker Super+Tab just flips to the last app
 
+  readonly property int controlWidth: 336
+  readonly property int osdMs: 1500
+
   readonly property int notifyWidth: 344
   readonly property int notifyBannerMs: 5000
   readonly property int notifyMaxBanners: 4

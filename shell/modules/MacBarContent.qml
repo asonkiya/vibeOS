@@ -5,6 +5,8 @@ import qs
 import qs.launcher
 import qs.vibe
 import qs.notify
+import qs.control
+import Quickshell.Services.UPower
 
 // The bar as a macOS-style menu bar (Config.look "mac"): a menu glyph that
 // opens the vibe HUD and the focused app's name on the left; agent status,
@@ -64,6 +66,30 @@ Item {
     anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
     spacing: 10
     AgentIndicator { quiet: true; anchors.verticalCenter: parent.verticalCenter }
+    // Battery, when there is one: a level glyph (a bolt while charging) and percent.
+    BarText {
+      readonly property var b: UPower.displayDevice
+      readonly property real pct: b ? (b.percentage <= 1 ? b.percentage * 100 : b.percentage) : 0
+      visible: !!b && b.isPresent
+      text: `${Math.round(pct)}%`
+      font.weight: Font.Normal
+      Row {
+        anchors { left: parent.right; leftMargin: 5; verticalCenter: parent.verticalCenter }
+        spacing: 3
+        Glyph {
+          glyph: ["\uf244", "\uf243", "\uf242", "\uf241", "\uf240"][Math.min(4, Math.floor(parent.parent.pct / 20))]
+          size: Theme.fontSize + 1
+        }
+        Glyph {
+          anchors.verticalCenter: parent.verticalCenter
+          visible: !!parent.parent.b && parent.parent.b.state === UPowerDeviceState.Charging
+          glyph: "\uf0e7"     // bolt
+          size: Theme.fontSize - 3
+        }
+      }
+    }
+    Item { width: 30; height: 1 }
+    BarIcon { glyph: "\uf1de"; onClicked: ControlState.open = !ControlState.open }   // sliders
     BarIcon { glyph: ""; onClicked: LauncherState.toggle() }     // magnifying glass
     // The clock opens the Notification Center; a dot while Do Not Disturb is on.
     Rectangle {

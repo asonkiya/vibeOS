@@ -129,6 +129,8 @@ hl.layer_rule({ name = "vibeos-bar", match = { namespace = "^vibeos-bar$" }, blu
 hl.layer_rule({ name = "vibeos-switcher", match = { namespace = "^vibeos-switcher$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ name = "vibeos-notifications", match = { namespace = "^vibeos-notifications$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ name = "vibeos-center", match = { namespace = "^vibeos-center$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
+hl.layer_rule({ name = "vibeos-control", match = { namespace = "^vibeos-control$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
+hl.layer_rule({ name = "vibeos-osd", match = { namespace = "^vibeos-osd$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ name = "vibeos-dock", match = { namespace = "^vibeos-dock$" }, blur = true, ignore_alpha = 0.1 })
 hl.layer_rule({ name = "vibeos-launcher", match = { namespace = "^vibeos-launcher$" }, no_anim = true, blur = true, ignore_alpha = 0.3 })
 
@@ -138,6 +140,19 @@ hl.bind(mod .. " + SPACE",  hl.dsp.exec_cmd(qs .. " ipc call launcher toggle"))
 hl.bind(mod .. " + W",      hl.dsp.exec_cmd(qs .. " ipc call wheel open _top"))
 hl.bind(mod .. " + A",      hl.dsp.exec_cmd(qs .. " ipc call vibe toggle"))
 hl.bind(mod .. " + N",      hl.dsp.exec_cmd(qs .. " ipc call notifications toggleCenter"))
+hl.bind(mod .. " + C",      hl.dsp.exec_cmd(qs .. " ipc call control toggle"))
+
+-- Media keys work on the lock screen too (locked) and repeat when held.
+-- The shell's OSD shows any volume change, whoever makes it.
+local vol = "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ "
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd(vol .. "5%+"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd(vol .. "5%-"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute",        hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true })
+hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("brightnessctl -q set 5%+"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl -q set 5%-"), { locked = true, repeating = true })
+hl.bind("XF86AudioPlay", hl.dsp.exec_cmd(qs .. " ipc call media toggle"),   { locked = true })
+hl.bind("XF86AudioNext", hl.dsp.exec_cmd(qs .. " ipc call media next"),     { locked = true })
+hl.bind("XF86AudioPrev", hl.dsp.exec_cmd(qs .. " ipc call media previous"), { locked = true })
 hl.bind(mod .. " + RETURN", hl.dsp.exec_cmd(term))
 hl.bind(mod .. " + Q",      hl.dsp.window.close())
 hl.bind(mod .. " + F",      hl.dsp.window.fullscreen())
