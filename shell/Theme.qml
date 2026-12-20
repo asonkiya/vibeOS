@@ -16,6 +16,13 @@ Singleton {
   readonly property int barHeight: 32
   readonly property int radius: 10
 
+  readonly property color barColor: Qt.alpha(base, 0.72)   // see-through: the wallpaper shows
+
+  readonly property int dockIcon: 48
+  readonly property int dockPad: 8
+  readonly property int dockGap: 8           // between the dock and the screen edge
+  readonly property real dockMagnify: 1.4
+
   readonly property int hudWidth: 440     // the vibe HUD card
   readonly property int hudGap: 10
 

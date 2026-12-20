@@ -10,4 +10,12 @@ Singleton {
   // "bar": search field in the bar, results drop down from it.
   // "spotlight": no field in the bar; the launcher floats mid-screen.
   readonly property string launcherMode: "bar"
+
+  // The desktop behind the windows: an image path (empty: a theme gradient).
+  readonly property string wallpaper: "/usr/share/omarchy/themes/catppuccin/backgrounds/2-waves.webp"
+
+  // The dock along the bottom, and the apps pinned in it (desktop file ids,
+  // as in /usr/share/applications without .desktop). Other running apps follow.
+  readonly property bool dock: true
+  readonly property var dockApps: ["foot", "google-chrome", "obsidian", "org.gnome.Papers", "libreoffice-writer", "btop"]
 }

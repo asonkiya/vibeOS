@@ -13,6 +13,9 @@ ShellRoot {
 
   Dev {}
 
+  Wallpaper {}
+  Dock {}
+
   LazyLoader { active: Config.barMode === "panel"; PanelBar {} }
   LazyLoader { active: Config.barMode === "floating"; FloatingBar {} }
 
