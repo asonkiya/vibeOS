@@ -17,7 +17,9 @@ end
 local home  = os.getenv("HOME") or ""
 local repo  = os.getenv("VIBEOS_REPO") or read(home .. "/.config/hypr/vibeos-repo") or (home .. "/vibeOS")
 local qs    = "qs -p " .. repo .. "/shell"
-local term  = os.getenv("TERMINAL") or "foot"
+-- Ghostty when installed (a GTK app: it draws its own title bar with the
+-- traffic lights from compositor/gtk.css), else foot.
+local term  = os.getenv("TERMINAL") or (io.open("/usr/bin/ghostty") and "ghostty" or "foot")
 local mod   = "SUPER"
 -- "desktop": windows float, with title bars (hyprbars, if built) and shadows,
 -- over the wallpaper and dock. "tiling": windows tile side by side.

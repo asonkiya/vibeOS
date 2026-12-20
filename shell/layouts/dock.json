@@ -1,6 +1,7 @@
 {
   "pinned": [
     "org.gnome.Nautilus",
+    "com.mitchellh.ghostty",
     "foot",
     "google-chrome",
     "obsidian",
