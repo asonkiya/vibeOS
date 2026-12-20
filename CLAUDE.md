@@ -61,7 +61,7 @@ Edit files under `shell/` and save; the shell reloads in ~80 ms. Other commands:
 |---|---|---|
 | `shell/Config.qml` | Layout switches: `barMode` panel/floating, `launcherMode` bar/spotlight | Add a switch here, read it where it matters |
 | `shell/Theme.qml`, `shell/wheel/WheelTheme.qml` | Every colour, size and time | Edit values; the wheel's mirror karabiner-config's `hud/Theme.swift` |
-| `shell/layouts/` | Where the bar sits (PanelBar, FloatingBar), the Wallpaper and the Dock | New placement = new file + a `Config` value; `Config.wallpaper`, `Config.dock`, `Config.dockApps` |
+| `shell/layouts/` | Where the bar sits (PanelBar, FloatingBar), the Wallpaper and the Dock | New placement = new file + a `Config` value; `Config.wallpaper`, `Config.dock`; pinned dock apps in `layouts/dock.json` |
 | `shell/modules/` | Bar pieces (Workspaces, Clock, SearchPill, SurfaceWidget) | Add to `BarContent.qml` |
 | `shell/launcher/Providers.qml` | What search finds: page actions, commands, workspaces, apps | Add a list of `{title, subtitle, tag, run}` and include it in `all` |
 | `shell/wheel/wheel.json` | Wheel layers and items, sublayers.json shape | Items take `run`, `workspace`, `compositor`, or `group` (+`layer`) |

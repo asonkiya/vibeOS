@@ -18,8 +18,6 @@ Singleton {
   // The desktop behind the windows: an image path (empty: a theme gradient).
   readonly property string wallpaper: "/usr/share/omarchy/themes/catppuccin/backgrounds/2-waves.webp"
 
-  // The dock along the bottom, and the apps pinned in it (desktop file ids,
-  // as in /usr/share/applications without .desktop). Other running apps follow.
+  // The dock along the bottom. Its pinned apps are in layouts/dock.json.
   readonly property bool dock: true
-  readonly property var dockApps: ["foot", "google-chrome", "obsidian", "org.gnome.Papers", "libreoffice-writer", "btop"]
 }

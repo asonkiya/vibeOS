@@ -2,10 +2,12 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
 import QtQuick
+import Quickshell.Io
 import qs
+import qs.system
 
-// A macOS-style dock: the apps in Config.dockApps, then any other running
-// app. A dot marks running apps; clicking one focuses its window (cycling if
+// A macOS-style dock: the apps pinned in dock.json (desktop file ids; edit it
+// or use Keep in Dock), then any other running app. Right-click for a menu. A dot marks running apps; clicking one focuses its window (cycling if
 // it has several), or starts it. Windows come from wlr-foreign-toplevel, so
 // this works on any compositor that offers it (Hyprland, Sway, niri).
 Variants {
@@ -31,6 +33,12 @@ Variants {
       width: shelf.width; height: shelf.height + (win.hoverPos >= 0 ? Theme.dockIcon * (Theme.dockMagnify - 1) + 4 : 0)
     }
 
+    FileView { id: dockFile; path: Qt.resolvedUrl("dock.json"); blockLoading: true; watchChanges: true; onFileChanged: reload() }
+    readonly property var pinnedIds: {
+      try { return JSON.parse(dockFile.text()).pinned || []; } catch (e) { return []; }
+    }
+    function setPinned(ids) { dockFile.setText(JSON.stringify({ pinned: ids }, null, 2) + "\n"); }
+
     readonly property var toplevels: ToplevelManager.toplevels.values
     function key(s) { return (s || "").toLowerCase(); }
     function windowsOf(it) {
@@ -38,11 +46,12 @@ Variants {
                                 || (it.entry && key(t.appId) === key(it.entry.startupClass)));
     }
     readonly property var items: {
-      const pinned = Config.dockApps.map(id => ({ id: key(id), entry: DesktopEntries.byId(id), extra: false }))
+      const pinned = pinnedIds.map(id => ({ id: key(id), desktopId: id, entry: DesktopEntries.byId(id), extra: false }))
                                     .filter(it => it.entry);
       const extra = [];
       for (const t of toplevels) {
-        const it = { id: key(t.appId), entry: DesktopEntries.heuristicLookup(t.appId), extra: true };
+        const e = DesktopEntries.heuristicLookup(t.appId);
+        const it = { id: key(t.appId), desktopId: e ? e.id : t.appId, entry: e, extra: true };
         if (!it.id || [...pinned, ...extra].some(p => windowsOf(p).includes(t))) continue;
         extra.push(it);
       }
@@ -61,6 +70,22 @@ Variants {
     // Leaving one icon for the next passes through the gap between them;
     // only shrink back if the pointer doesn't land on another icon.
     Timer { id: leave; interval: 60; onTriggered: win.hoverPos = -1 }
+
+    // The right-click menu for an icon: its windows, then actions.
+    function menuFor(it) {
+      const ws = windowsOf(it), out = [];
+      for (const t of ws) out.push({ label: t.title || it.id, action: () => t.activate() });
+      if (ws.length) out.push({ separator: true });
+      if (it.entry) out.push({ label: "New Window", action: () => it.entry.execute() });
+      out.push(it.extra ? { label: "Keep in Dock", action: () => setPinned([...pinnedIds, it.desktopId]) }
+                        : { label: "Remove from Dock", action: () => setPinned(pinnedIds.filter(p => key(p) !== it.id)) });
+      if (ws.length) {
+        out.push({ separator: true });
+        out.push({ label: ws.length > 1 ? `Quit (${ws.length} windows)` : "Quit", action: () => ws.forEach(t => t.close()) });
+      }
+      return out;
+    }
+    Menu { id: ctx; above: true }
 
     function open(it) {
       const ws = windowsOf(it);
@@ -161,7 +186,11 @@ Variants {
               onPositionChanged: mouse => win.hoverPos = cell.index + mouse.x / width
               onExited: if (win.hovered === cell.index) leave.restart()
               onEntered: leave.stop()
-              onClicked: win.open(cell.modelData)
+              acceptedButtons: Qt.LeftButton | Qt.RightButton
+              onClicked: m => {
+                if (m.button === Qt.RightButton) { ctx.items = win.menuFor(cell.modelData); ctx.anchorItem = cell; ctx.open = true; }
+                else win.open(cell.modelData);
+              }
             }
           }
         }

@@ -7,13 +7,37 @@ import qs.vibe
 import qs.notify
 import qs.control
 import qs.system
+import qs.compositor
+import qs.overview
 import Quickshell.Services.UPower
 
 // The bar as a macOS-style menu bar (Config.look "mac"): the ✦ system menu
 // and the focused app's name on the left; agent status,
 // page actions, search and the clock on the right.
 Item {
+  id: bar
   implicitHeight: Theme.barHeight
+
+  function appMenuItems() {
+    const t = active;
+    if (!t) return [{ label: "Mission Control", shortcut: "Super ↑", action: () => OverviewState.open = true }];
+    const e = DesktopEntries.heuristicLookup(t.appId);
+    const same = ToplevelManager.toplevels.values.filter(w => w.appId === t.appId);
+    return [
+      { label: "New Window", enabled: !!e, action: () => e.execute() },
+      { separator: true },
+      { label: "Tile Left", shortcut: "Super Ctrl ←", action: () => Snap.snap("left") },
+      { label: "Tile Right", shortcut: "Super Ctrl →", action: () => Snap.snap("right") },
+      { label: "Fill", shortcut: "Super Ctrl F", action: () => Snap.snap("fill") },
+      { label: "Center", shortcut: "Super Ctrl C", action: () => Snap.snap("center") },
+      { label: "Restore Size", shortcut: "Super Ctrl R", action: () => Snap.snap("restore") },
+      { separator: true },
+      { label: "Mission Control", shortcut: "Super ↑", action: () => OverviewState.open = true },
+      { separator: true },
+      { label: "Close Window", shortcut: "Super Q", action: () => t.close() },
+      { label: `Quit ${appName}` + (same.length > 1 ? ` (${same.length} windows)` : ""), action: () => same.forEach(w => w.close()) },
+    ];
+  }
 
   readonly property var active: ToplevelManager.activeToplevel
   readonly property string appName: {
@@ -59,7 +83,19 @@ Item {
       }
       MouseArea { id: menu; anchors.fill: parent; hoverEnabled: true; onClicked: SystemState.menuOpen = !SystemState.menuOpen }
     }
-    BarText { text: parent.parent.appName; font.weight: Font.Bold }
+    // The focused app's name; click for its menu (windows, tiling, quit).
+    Rectangle {
+      id: appButton
+      anchors.verticalCenter: parent.verticalCenter
+      implicitWidth: appLabel.implicitWidth + 14; implicitHeight: 22; radius: 5
+      color: appHit.containsMouse || appMenu.open ? Qt.alpha(Theme.text, 0.12) : "transparent"
+      BarText { id: appLabel; anchors.centerIn: parent; text: bar.appName; font.weight: Font.Bold }
+      MouseArea {
+        id: appHit; anchors.fill: parent; hoverEnabled: true
+        onClicked: { appMenu.items = bar.appMenuItems(); appMenu.open = !appMenu.open; }
+      }
+      Menu { id: appMenu; anchorItem: appButton }
+    }
     SurfaceWidget { anchors.verticalCenter: parent.verticalCenter }
   }
 
