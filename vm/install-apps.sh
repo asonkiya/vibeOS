@@ -1,0 +1,17 @@
+#!/bin/bash
+# Native apps for the VM, matching the owner's Mac (/Applications), for the
+# ones that have an Arch ARM package. Needs sudo once (run it yourself:
+# installing packages asks for your password). Web apps for the rest (Microsoft
+# 365, Claude, Slack, GitHub, Kindle, VS Code Web, Photopea, plus Omarchy's
+# Discord, WhatsApp, Spotify, ChatGPT, Zoom) are already installed without sudo.
+#
+#   ~/vibeOS/vm/install-apps.sh
+set -e
+# Mac app -> Linux: VS Code, Claude, VLC, OBS, calibre, Stellarium, Godot,
+# qutebrowser, R; Photoshop/Illustrator/iMovie -> GIMP, Inkscape, Kdenlive;
+# Tailscale.
+sudo pacman -S --needed --noconfirm vlc obs-studio calibre stellarium godot qutebrowser r gimp inkscape kdenlive
+omarchy-install-editor-vscode
+omarchy-install-ai-claude
+omarchy-install-service-tailscale
+echo "done: the new apps are in Spotlight (Super+Space)"
