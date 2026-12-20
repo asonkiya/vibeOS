@@ -23,6 +23,8 @@ ShellRoot {
 
   Wallpaper {}
   Dock {}
+  HotCorners {}
+  BatteryAlerts {}
 
   LazyLoader { active: Config.barMode === "panel"; PanelBar {} }
   LazyLoader { active: Config.barMode === "floating"; FloatingBar {} }

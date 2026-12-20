@@ -20,4 +20,8 @@ Singleton {
 
   // The dock along the bottom. Its pinned apps are in layouts/dock.json.
   readonly property bool dock: true
+
+  // Push the pointer into a corner: "overview" (Mission Control), "center"
+  // (Notification Center), or "" for nothing.
+  readonly property var hotCorners: ({ topLeft: "", topRight: "", bottomLeft: "overview", bottomRight: "center" })
 }
