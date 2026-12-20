@@ -126,6 +126,7 @@ hl.layer_rule({ name = "vibeos-wheel", match = { namespace = "^vibeos-wheel$" },
 hl.layer_rule({ name = "vibeos-hud", match = { namespace = "^vibeos-hud$" }, no_anim = true })
 -- The bar and dock are see-through; blur what's behind them, not their empty margins.
 hl.layer_rule({ name = "vibeos-bar", match = { namespace = "^vibeos-bar$" }, blur = true, ignore_alpha = 0.1 })
+hl.layer_rule({ name = "vibeos-switcher", match = { namespace = "^vibeos-switcher$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ name = "vibeos-dock", match = { namespace = "^vibeos-dock$" }, blur = true, ignore_alpha = 0.1 })
 hl.layer_rule({ name = "vibeos-launcher", match = { namespace = "^vibeos-launcher$" }, no_anim = true, blur = true, ignore_alpha = 0.3 })
 
@@ -141,12 +142,49 @@ hl.bind(mod .. " + V",      hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mod .. " + SHIFT + R", hl.dsp.reload_config())
 
 -- While the wheel is open the shell puts Hyprland in this submap: with Super
--- held, Super+key binds above would otherwise take the wheel's keys. Nothing
--- is bound here but Super's release, which the wheel cannot see (Super went
--- down before it had the keyboard); everything else reaches the wheel.
+-- held, Super+key binds above would otherwise take the wheel's keys. Super's
+-- release, which the wheel cannot see (Super went down before it had the
+-- keyboard), is caught by the key handler further down. The bind here only
+-- keeps the submap in existence: Hyprland drops one with no binds.
 hl.define_submap("vibeos-wheel", function()
-    hl.bind(mod .. " + SUPER_L", hl.dsp.exec_cmd(qs .. " ipc call wheel release"), { release = true })
-    hl.bind(mod .. " + SUPER_R", hl.dsp.exec_cmd(qs .. " ipc call wheel release"), { release = true })
+    hl.bind(mod .. " + ESCAPE", hl.dsp.exec_cmd(qs .. " ipc call wheel close"))
+end)
+
+-- App switcher, macOS-style. The gesture lives here: Super+Tab and
+-- Super+Shift+Tab count steps, Super going up commits (see the key handler
+-- below). Each message to the shell carries the gesture number and the step
+-- count, so a quick tap can't lose the commit to a slower "show".
+local switcher = { gesture = 0, steps = 0 }
+local function switchStep(dir)
+    return function()
+        if switcher.steps == 0 then switcher.gesture = switcher.gesture + 1 end
+        switcher.steps = switcher.steps + dir
+        hl.exec_cmd(string.format("%s ipc call switcher step %d %d", qs, switcher.gesture, switcher.steps))
+    end
+end
+hl.bind(mod .. " + TAB",         switchStep(1))
+hl.bind(mod .. " + SHIFT + TAB", switchStep(-1))
+hl.bind(mod .. " + GRAVE",       switchStep(-1))
+hl.bind(mod .. " + ESCAPE", function()
+    if switcher.steps ~= 0 then
+        switcher.steps = 0
+        hl.exec_cmd(string.format("%s ipc call switcher cancel %d", qs, switcher.gesture))
+    end
+end)
+
+-- Super going up ends the switcher's gesture and the wheel's session. A release bind
+-- can't see it: Hyprland skips a modifier's release bind once another key was
+-- pressed while it was held, which is always the case here. Raw key events
+-- arrive as (xkb keycode, time, state); Super_L/R are 133/134.
+local submap = ""
+hl.on("keybinds.submap", function(name) submap = name or "" end)
+hl.on("input.keyboard.key", function(code, _, state)
+    if state ~= 0 or (code ~= 133 and code ~= 134) then return end
+    if switcher.steps ~= 0 then
+        hl.exec_cmd(string.format("%s ipc call switcher commit %d %d", qs, switcher.gesture, switcher.steps))
+        switcher.steps = 0
+    end
+    if submap == "vibeos-wheel" then hl.exec_cmd(qs .. " ipc call wheel release") end
 end)
 
 for key, dir in pairs({ H = "left", J = "down", K = "up", L = "right" }) do

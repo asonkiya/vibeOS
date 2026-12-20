@@ -26,6 +26,10 @@ Singleton {
   readonly property real dockMagnify: 1.5
   readonly property real dockMagnifyReach: 2.5   // icons either side that grow too
 
+  readonly property int switcherIcon: 80
+  readonly property int switcherPad: 20
+  readonly property int switcherDelayMs: 150   // a quicker Super+Tab just flips to the last app
+
   readonly property int hudWidth: 440     // the vibe HUD card
   readonly property int hudGap: 10
 
