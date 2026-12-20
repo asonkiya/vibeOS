@@ -16,7 +16,7 @@ Singleton {
                  boost: Recents.boost(e.id), run: () => { Recents.record(e.id); e.execute(); } }))
 
   readonly property var workspaces: Compositor.workspaces.map(w => ({
-    title: `Workspace ${w.name}`, subtitle: w.focused ? "current" : "", tag: "go",
+    title: `Desktop ${w.name}`, subtitle: w.focused ? "current" : "", tag: "go", glyph: "\uf108",
     run: () => Compositor.focusWorkspace(w.name) }))
 
   // Actions of the focused bus surface, e.g. "Next chapter" while reading.
@@ -31,7 +31,7 @@ Singleton {
   readonly property var commands: [
     { title: "System Settings", subtitle: "wallpaper, dock, hot corners, lock", tag: "shell", glyph: "\uf013",
       run: () => SystemState.settingsOpen = true },
-    { title: "Reload shell", subtitle: "re-read every QML file", tag: "shell",
+    { title: "Reload shell", subtitle: "re-read every QML file", tag: "shell", glyph: "\uf2f9",
       run: () => Quickshell.reload(false) },
   ]
 

@@ -109,7 +109,7 @@ hl.animation({ leaf = "windows",    enabled = true, speed = 4.79, spring = "easy
 hl.animation({ leaf = "windowsIn",  enabled = true, speed = 4.1,  spring = "easy", style = "popin 87%" })
 hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.49, bezier = "almostLinear", style = "popin 87%" })
 hl.animation({ leaf = "fade",       enabled = true, speed = 3.03, bezier = "almostLinear" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 1.94, bezier = "almostLinear", style = "fade" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "easeOutQuint", style = "slide" })
 
 if desktop then
     -- Every window floats, centred where it opens.
@@ -165,7 +165,7 @@ hl.layer_rule({ name = "vibeos-notifications", match = { namespace = "^vibeos-no
 hl.layer_rule({ name = "vibeos-center", match = { namespace = "^vibeos-center$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ name = "vibeos-control", match = { namespace = "^vibeos-control$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 hl.layer_rule({ name = "vibeos-osd", match = { namespace = "^vibeos-osd$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
-for _, ns in ipairs({ "menu", "about", "confirm", "shortcuts", "overview", "clipboard" }) do
+for _, ns in ipairs({ "menu", "about", "confirm", "shortcuts", "overview", "clipboard", "settings" }) do
     hl.layer_rule({ name = "vibeos-" .. ns, match = { namespace = "^vibeos-" .. ns .. "$" }, blur = true, ignore_alpha = 0.1, no_anim = true })
 end
 hl.layer_rule({ name = "vibeos-dock", match = { namespace = "^vibeos-dock$" }, blur = true, ignore_alpha = 0.1 })
@@ -187,6 +187,7 @@ hl.bind(mod .. " + CTRL + Q", hl.dsp.exec_cmd(repo .. "/compositor/lock.sh"))
 hl.bind(mod .. " + CTRL + SHIFT + R", hl.dsp.exec_cmd(repo .. "/compositor/restart-shell.sh"))
 hl.bind(mod .. " + SHIFT + V", hl.dsp.exec_cmd(qs .. " ipc call clipboard toggle"))
 hl.bind(mod .. " + UP",     hl.dsp.exec_cmd(qs .. " ipc call overview toggle"))
+hl.bind(mod .. " + COMMA",  hl.dsp.exec_cmd(qs .. " ipc call system settings"))
 hl.bind(mod .. " + SLASH",  hl.dsp.exec_cmd(qs .. " ipc call system shortcuts"))
 hl.bind(mod .. " + SHIFT + Q", hl.dsp.exec_cmd(qs .. " ipc call system ask logout"))
 
@@ -296,6 +297,10 @@ end
 for key, dir in pairs({ H = "left", J = "down", K = "up", L = "right" }) do
     hl.bind(mod .. " + " .. key, hl.dsp.focus({ direction = dir }))
 end
+
+-- Previous / next desktop, like swiping between macOS spaces.
+hl.bind(mod .. " + ALT + LEFT",  hl.dsp.focus({ workspace = "e-1" }))
+hl.bind(mod .. " + ALT + RIGHT", hl.dsp.focus({ workspace = "e+1" }))
 
 for i = 1, 9 do
     hl.bind(mod .. " + " .. i,             hl.dsp.focus({ workspace = i }))

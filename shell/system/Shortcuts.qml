@@ -28,7 +28,7 @@ LazyLoader {
                    ["Super Shift S", "Screenshot an area (Super Print: screen)"],
                    ["Super H J K L", "Focus left, down, up, right"], ["Super drag", "Move a window"],
                    ["Super right-drag", "Resize a window"]]],
-      ["Workspaces", [["Super 1 – 9", "Go to workspace"], ["Super Shift 1 – 9", "Move window there"],
+      ["Workspaces", [["Super 1 – 9", "Go to workspace"], ["Super Alt ← →", "Previous / next desktop"], ["Super Shift 1 – 9", "Move window there"],
                       ["Super W", "The wheel (hold Super, tap a key)"]]],
       ["Panels", [["Super C", "Control Center"], ["Super N", "Notification Center"], ["Super Ctrl Q", "Lock screen"],
                   ["Super Ctrl Shift R", "Restart the shell (if it's stuck)"]]],

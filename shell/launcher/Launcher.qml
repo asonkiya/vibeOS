@@ -28,7 +28,8 @@ LazyLoader {
       const q = field.text;
       if (!q.trim()) return Fuzzy.rank(Providers.all, q, 8);
       const c = Providers.calc(q);
-      return [...(c ? [c] : []), ...Fuzzy.rank(Providers.all, q, c ? 5 : 6), Providers.web(q), Providers.ask(q)];
+      const found = Fuzzy.rank(Providers.all, q, c ? 4 : 5);
+      return [...(c ? [c] : []), ...found, ...FileSearch.results.slice(0, 7 - found.length), Providers.web(q), Providers.ask(q)];
     }
     property int selected: 0
     onResultsChanged: selected = 0
