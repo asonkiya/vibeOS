@@ -1,0 +1,78 @@
+#!/bin/bash
+# Look at and drive the vibeOS VM from the Mac, for agents (and people).
+# Coordinates are logical (the 1280x800 desktop), the same as in screenshots
+# from `look`, so a point seen in a screenshot can be clicked as is.
+#
+#   vm/vm look [NAME]           screenshot at logical size -> dev/shots/vm-NAME.png, and `state`
+#   vm/vm zoom X Y W H [NAME]   full-resolution crop of a logical region -> dev/shots/vm-NAME.png
+#   vm/vm state                 focused window, windows, layers, shell state, errors and warnings
+#   vm/vm click X Y [right] | move X Y | drag X1 Y1 X2 Y2 | scroll X Y N    (vm/vpointer)
+#   vm/vm key CHORD...          real keyboard events, e.g. super+tab, ctrl+shift+t, Return
+#   vm/vm type TEXT             type text into the focused surface (wtype)
+#   vm/vm ipc TARGET FN [ARG..] qs ipc call against ~/vibeOS/shell
+#   vm/vm sh 'CMD'              run CMD in the VM inside the Wayland/Hyprland session env
+#   vm/vm sync                  ship this repo's master to the VM (bundle + fast-forward)
+#
+# Env: VM (vibeos), VMHOST (ahriman@10.211.55.9).
+set -e
+cd "$(dirname "$0")/.."
+VM=${VM:-vibeos}
+HOST=${VMHOST:-ahriman@10.211.55.9}
+SHOTS=dev/shots; mkdir -p "$SHOTS"
+sh_() { ssh -o ConnectTimeout=8 "$HOST" ". ~/.vibeos-env; $*"; }
+push_tool() { scp -q vm/vpointer "$HOST:/tmp/vpointer"; }
+
+# prlctl key codes: X keycodes (evdev + 8 for ordinary keys; Super is 115).
+code() {
+  local k; k=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+  case "$k" in
+    super|cmd|meta) echo 115 ;; ctrl|control) echo 37 ;; shift) echo 50 ;; alt|opt|option) echo 64 ;;
+    return|enter) echo 36 ;; escape|esc) echo 9 ;; tab) echo 23 ;; space) echo 65 ;; backspace) echo 22 ;;
+    up) echo 111 ;; down) echo 116 ;; left) echo 113 ;; right) echo 114 ;;
+    minus) echo 20 ;; equal) echo 21 ;; slash) echo 61 ;; comma) echo 59 ;; period) echo 60 ;;
+    grave) echo 49 ;; f[1-9]|f10) echo $(( ${k#f} + 66 )) ;;
+    [1-9]) echo $(( k + 9 )) ;; 0) echo 19 ;;
+    *) local row="qwertyuiop" i
+       i=$(expr index "qwertyuiop" "$k"); [ "$i" -gt 0 ] && [ ${#k} = 1 ] && { echo $(( i + 23 )); return; }
+       i=$(expr index "asdfghjkl" "$k");  [ "$i" -gt 0 ] && [ ${#k} = 1 ] && { echo $(( i + 37 )); return; }
+       i=$(expr index "zxcvbnm" "$k");    [ "$i" -gt 0 ] && [ ${#k} = 1 ] && { echo $(( i + 51 )); return; }
+       echo "unknown key: $1" >&2; exit 1 ;;
+  esac
+}
+ev() { prlctl send-key-event "$VM" -k "$1" -e "$2" >/dev/null; }
+chord() {
+  local IFS=+ codes=() c
+  for c in $1; do codes+=("$(code "$c")"); done
+  for c in "${codes[@]}"; do ev "$c" press; done
+  for (( i=${#codes[@]}-1; i>=0; i-- )); do ev "${codes[i]}" release; done
+}
+
+state() { scp -q vm/state.py "$HOST:/tmp/vm-state.py"; sh_ "python3 /tmp/vm-state.py"; }
+
+cmd=${1:-}; shift || true
+case "$cmd" in
+  look)
+    n=${1:-latest}
+    sh_ "grim -s 1 /tmp/vm-look.png" && scp -q "$HOST:/tmp/vm-look.png" "$SHOTS/vm-$n.png"
+    echo "$SHOTS/vm-$n.png"; state ;;
+  zoom)
+    [ $# -ge 4 ] || { echo "zoom X Y W H [NAME]" >&2; exit 1; }
+    n=${5:-zoom}
+    sh_ "grim -g '$1,$2 $3x$4' /tmp/vm-zoom.png" && scp -q "$HOST:/tmp/vm-zoom.png" "$SHOTS/vm-$n.png"
+    echo "$SHOTS/vm-$n.png" ;;
+  state) state ;;
+  click|move|drag|scroll) push_tool; sh_ "python3 /tmp/vpointer $cmd $*" ;;
+  key) for c in "$@"; do chord "$c"; sleep 0.08; done ;;
+  type) sh_ "wtype -s 120 $(printf '%q' "$*")" ;;
+  ipc) sh_ "qs -p ~/vibeOS/shell ipc call $*" ;;
+  sh) sh_ "$*" ;;
+  sync)
+    b=$(mktemp -d)/vibeOS.bundle
+    git bundle create -q "$b" master
+    scp -q "$b" "$HOST:/tmp/vibeOS.bundle"
+    ssh "$HOST" 'cd ~/vibeOS && git pull -q --ff-only /tmp/vibeOS.bundle master && git log --oneline -1'
+    rm -rf "$(dirname "$b")"
+    # Quickshell misses files replaced by git; ask for the reload.
+    sh_ "qs -p ~/vibeOS/shell ipc call dev reload" >/dev/null 2>&1 || true ;;
+  *) sed -n '2,17p' "$0"; exit 1 ;;
+esac
