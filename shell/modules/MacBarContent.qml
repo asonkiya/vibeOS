@@ -104,6 +104,7 @@ Item {
     anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
     spacing: 10
     AgentIndicator { quiet: true; anchors.verticalCenter: parent.verticalCenter }
+    Tray { anchors.verticalCenter: parent.verticalCenter }
     // The microphone is being recorded (any app capturing audio): an orange dot, as on macOS.
     Rectangle {
       readonly property var capturing: Pipewire.nodes.values.filter(n => n.isStream && !n.isSink && n.audio

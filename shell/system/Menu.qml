@@ -19,7 +19,23 @@ PopupWindow {
   anchor.item: anchorItem
   anchor.rect.y: above ? -implicitHeight - 6 : (anchorItem ? anchorItem.height + 4 : 0)
   anchor.rect.x: above && anchorItem ? (anchorItem.width - implicitWidth) / 2 : 0
-  implicitWidth: 220
+  // As wide as the longest row (label + shortcut), within reason.
+  implicitWidth: Math.min(420, Math.max(180, measure.widest + 50))
+  Item {
+    id: measure
+    visible: false
+    property real widest: 0
+    Repeater {
+      model: menu.items
+      Text {
+        required property var modelData
+        text: (modelData.label || "") + (modelData.shortcut ? "      " + modelData.shortcut : "")
+        font { family: Theme.uiFont; pixelSize: Theme.fontSize }
+        onImplicitWidthChanged: measure.widest = Math.max(measure.widest, implicitWidth)
+        Component.onCompleted: measure.widest = Math.max(measure.widest, implicitWidth)
+      }
+    }
+  }
   implicitHeight: col.implicitHeight + 10
   color: "transparent"
 
