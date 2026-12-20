@@ -1,5 +1,6 @@
 pragma Singleton
 import Quickshell
+import Quickshell.Io
 import QtQuick
 
 // The one place that knows which compositor is running. Shell modules use only
@@ -9,6 +10,9 @@ import QtQuick
 //   command(verb): "focus left|right|up|down", "fullscreen", "close"
 //   keyGrab(name): switch the compositor's binds to a named set while a shell
 //     surface needs keys the compositor would take; "" restores them
+//   minimized: [{ address, appId, title }] windows minimized (put away)
+//   minimize(address): put a window away ("" = the focused one)
+//   unminimize(address): bring it back to the current workspace, focused
 Singleton {
   id: root
   readonly property string name: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? "hyprland"
@@ -19,6 +23,9 @@ Singleton {
   readonly property var workspaces: backend ? backend.workspaces : []
   function focusWorkspace(name: string): void { if (backend) backend.focusWorkspace(name); }
   function keyGrab(name: string): void { if (backend) backend.keyGrab(name); }
+  readonly property var minimized: backend ? backend.minimized : []
+  function minimize(address: string): void { if (backend) backend.minimize(address); }
+  function unminimize(address: string): void { if (backend) backend.unminimize(address); }
   function command(verb: string): void {
     if (!backend) return;
     const [v, arg] = verb.split(" ");
@@ -26,6 +33,12 @@ Singleton {
     else if (v === "fullscreen") backend.toggleFullscreen();
     else if (v === "close") backend.closeWindow();
     else console.warn(`Compositor: unknown command "${verb}"`);
+  }
+
+  IpcHandler {
+    target: "compositor"
+    function minimize(): void { root.minimize(""); }
+    function minimized(): string { return JSON.stringify(root.minimized); }
   }
 
   LazyLoader { id: hypr; active: root.name === "hyprland"; HyprlandBackend {} }

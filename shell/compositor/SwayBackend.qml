@@ -12,4 +12,7 @@ Scope {
   function closeWindow(): void { I3.dispatch("kill"); }
   // dev/sway.conf binds nothing the wheel needs, so no mode is needed.
   function keyGrab(name: string): void {}
+  readonly property var minimized: []
+  function minimize(address: string): void { I3.dispatch("move scratchpad"); }
+  function unminimize(address: string): void {}
 }

@@ -18,6 +18,21 @@ Scope {
   function focusDirection(dir: string): void { lua(`hl.dsp.focus({ direction = "${dir}" })`); }
   function toggleFullscreen(): void { lua("hl.dsp.window.fullscreen()"); }
   function closeWindow(): void { lua("hl.dsp.window.close()"); }
+  // Minimized windows live on a hidden special workspace (Hyprland has no
+  // minimize of its own).
+  readonly property var minimized: Hyprland.toplevels.values
+    .filter(t => t.workspace && t.workspace.name === "special:minimized")
+    .map(t => ({ address: t.address, appId: (t.lastIpcObject || {}).class || (t.wayland ? t.wayland.appId : ""), title: t.title }))
+  function minimize(address: string): void {
+    const sel = address ? `, window = "address:0x${address.replace(/^0x/, "")}"` : "";
+    lua(`hl.dsp.window.move({ workspace = "special:minimized", follow = false${sel} })`);
+  }
+  function unminimize(address: string): void {
+    const sel = `window = "address:0x${address.replace(/^0x/, "")}"`;
+    const ws = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
+    lua(`hl.dsp.window.move({ workspace = ${ws}, ${sel} })`);
+    lua(`hl.dsp.focus({ ${sel} })`);
+  }
   // The submap is defined in compositor/hyprland.lua.
   function keyGrab(name: string): void { lua(`hl.dsp.submap(${JSON.stringify(name || "reset")})`); }
 }

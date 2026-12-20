@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell.Io
 import qs
 import qs.system
+import qs.compositor
 
 // A macOS-style dock: the apps pinned in dock.json (desktop file ids; edit it
 // or use Keep in Dock), then any other running app. Right-click for a menu. A dot marks running apps; clicking one focuses its window (cycling if
@@ -46,16 +47,19 @@ Variants {
                                 || (it.entry && key(t.appId) === key(it.entry.startupClass)));
     }
     readonly property var items: {
-      const pinned = pinnedIds.map(id => ({ id: key(id), desktopId: id, entry: DesktopEntries.byId(id), extra: false }))
+      const pinned = pinnedIds.map(id => ({ id: key(id), desktopId: id, entry: DesktopEntries.byId(id), extra: false, section: "pinned" }))
                                     .filter(it => it.entry);
       const extra = [];
       for (const t of toplevels) {
         const e = DesktopEntries.heuristicLookup(t.appId);
-        const it = { id: key(t.appId), desktopId: e ? e.id : t.appId, entry: e, extra: true };
+        const it = { id: key(t.appId), desktopId: e ? e.id : t.appId, entry: e, extra: true, section: "running" };
         if (!it.id || [...pinned, ...extra].some(p => windowsOf(p).includes(t))) continue;
         extra.push(it);
       }
-      return [...pinned, ...extra];
+      // Minimized windows, one icon each, at the end (like macOS's right side).
+      const mins = Compositor.minimized.map(m => ({ id: "min:" + m.address, minimized: m, extra: true, section: "minimized",
+                                                    entry: DesktopEntries.heuristicLookup(m.appId) }));
+      return [...pinned, ...extra, ...mins];
     }
     // Where the pointer is, in icon units (2.5 = middle of the third icon); -1 when away.
     // Each icon's magnification falls off smoothly with its distance from it.
@@ -73,6 +77,7 @@ Variants {
 
     // The right-click menu for an icon: its windows, then actions.
     function menuFor(it) {
+      if (it.minimized) return [{ label: `Show “${it.minimized.title}”`, action: () => Compositor.unminimize(it.minimized.address) }];
       const ws = windowsOf(it), out = [];
       for (const t of ws) out.push({ label: t.title || it.id, action: () => t.activate() });
       if (ws.length) out.push({ separator: true });
@@ -90,6 +95,7 @@ Variants {
     // Apps starting up: their icons bounce until a window shows (or 8 s pass).
     property var launching: ({})
     function open(it) {
+      if (it.minimized) { Compositor.unminimize(it.minimized.address); return; }
       const ws = windowsOf(it);
       if (!ws.length) {
         if (!it.entry) return;
@@ -121,16 +127,16 @@ Variants {
             id: cell
             required property var modelData
             required property int index
-            readonly property int running: win.windowsOf(modelData).length
+            readonly property int running: modelData.minimized ? 0 : win.windowsOf(modelData).length
             // Magnified icons take more room, pushing their neighbours aside.
             readonly property real zoom: win.zoomAt(index)
             width: Theme.dockIcon * zoom
             height: Theme.dockIcon
             Behavior on width { enabled: win.hoverPos < 0; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
-            // A thin divider before the first running-but-unpinned app.
+            // A thin divider where a section starts (running apps, minimized windows).
             Rectangle {
-              visible: cell.modelData.extra && cell.index > 0 && !win.items[cell.index - 1].extra
+              visible: cell.index > 0 && win.items[cell.index - 1].section !== cell.modelData.section
               x: -Theme.dockPad / 2 - 1; width: 1; height: parent.height * 0.8
               anchors.verticalCenter: parent.verticalCenter
               color: Qt.alpha(Theme.text, 0.2)

@@ -205,6 +205,8 @@ hl.bind("XF86AudioPrev", hl.dsp.exec_cmd(qs .. " ipc call media previous"), { lo
 hl.bind(mod .. " + RETURN", hl.dsp.exec_cmd(term))
 hl.bind(mod .. " + Q",      hl.dsp.window.close())
 hl.bind(mod .. " + F",      hl.dsp.window.fullscreen())
+-- Minimize: put the window away; the dock shows it and brings it back.
+hl.bind(mod .. " + M",      hl.dsp.window.move({ workspace = "special:minimized", follow = false }))
 hl.bind(mod .. " + V",      hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mod .. " + SHIFT + R", hl.dsp.reload_config())
 
