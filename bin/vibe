@@ -3,8 +3,9 @@
 
 Surfaces are everything on the vibeOS bus: every web page (tab-<n>, web:<host>),
 every Electron window (app-<id>, app:<desktop id>), and anything else that
-announces itself (INTEROP.md). Address one by its id or its surface; a surface
-picks its focused instance, else the first.
+announces itself (INTEROP.md). Address one by its id, its surface, or a bare
+site or app name (youtube.com, com.microsoft.VSCode); a surface picks its
+focused instance, else the first.
 
   vibe ls [-a]                  surfaces: id, surface, kind, actions, title (-a: full records)
   vibe focused                  the focused surface, with its record
@@ -13,12 +14,16 @@ picks its focused instance, else the first.
   vibe eval ID 'JS'             run JS there and print the value (pages: the userScripts
                                 world, add --main for the page's own; apps: the window)
   vibe windows                  the compositor's windows (class, title, workspace)
+  vibe activity [HOURS]         what was in front, from the activity log (INTEROP-desk.md;
+                                default 4 h): time per app and site, then each stretch.
+                                Personal data: read it only when the owner asks
   vibe shell TARGET FN [ARG..]  the shell's IPC (`qs ipc show` lists targets)
 
 Mods (live, no reload): mods/<host>.css|.js for sites, mods/app/<desktop id>.css|.js
 for Electron apps; bus/mod-runtime.js documents the `vibeos` API scripts get.
 """
 import asyncio, json, os, subprocess, sys, uuid
+from datetime import datetime, timedelta, timezone
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -48,10 +53,12 @@ def same_surface(s, ref):
 
 def resolve(ann, ref):
     if ref in ann: return ref
-    mine = [a for a in ann.values() if same_surface(a.get("surface", ""), ref)]
+    # A bare name means a site or an app: youtube.com, com.microsoft.VSCode.
+    refs = [ref] if ref.split(":")[0] in ("web", "app") else ["web:" + ref, "app:" + ref]
+    mine = [a for a in ann.values() if any(same_surface(a.get("surface", ""), r) for r in refs)]
     for a in mine:
         if a.get("focused"): return a["id"]
-    return mine[0]["id"] if mine else ref
+    return mine[0]["id"] if mine else refs[0]
 
 async def request(msg, reply_type, timeout=5):
     r, w = await asyncio.open_unix_connection(sock_path())
@@ -71,6 +78,47 @@ async def request(msg, reply_type, timeout=5):
 
 def out(v):
     print(v if isinstance(v, str) else json.dumps(v, indent=2, ensure_ascii=False))
+
+def activity_spans(path, since):
+    """Lines to spans, by INTEROP-desk.md's reader rules."""
+    rows = []
+    for l in open(path, encoding="utf-8", errors="replace"):
+        p = l.rstrip("\n").split("\t")
+        if len(p) < 6: continue
+        try: t = datetime.strptime(p[0], "%Y-%m-%dT%H:%M:%S%z")
+        except ValueError: continue
+        rows.append((t, p[1], p[2], p[3], p[5], p[6] if len(p) > 6 else ""))
+    spans = []
+    for i, (t, ev, aid, app, title, surface) in enumerate(rows):
+        if ev != "focus": continue
+        if i + 1 < len(rows):
+            if rows[i + 1][1] == "start": continue    # the writer died: end unknown
+            end = rows[i + 1][0]
+        else:
+            end = datetime.now(timezone.utc)
+        if end > t and end > since: spans.append((max(t, since), end, app or aid, title, surface))
+    return spans
+
+def dur(s):
+    s = int(s); return f"{s // 3600}h{s % 3600 // 60:02d}m" if s >= 3600 else f"{s // 60}m{s % 60:02d}s"
+
+def activity(hours):
+    path = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "desk", "activity.tsv")
+    if not os.path.exists(path): print(f"no activity log at {path}"); return 1
+    spans = activity_spans(path, datetime.now(timezone.utc) - timedelta(hours=hours))
+    total = sum((e - b).total_seconds() for b, e, *_ in spans)
+    print(f"last {hours:g} h: {dur(total)} active")
+    for label, key in (("apps", lambda s: s[2]), ("sites", lambda s: s[4])):
+        tot = {}
+        for s in spans:
+            if key(s): tot[key(s)] = tot.get(key(s), 0) + (s[1] - s[0]).total_seconds()
+        if tot:
+            print(f"\n{label}")
+            for k, v in sorted(tot.items(), key=lambda kv: -kv[1])[:12]: print(f"  {dur(v):>8}  {k}")
+    print("\nstretches")
+    for b, e, app, title, surface in spans:
+        print(f"  {b.astimezone():%H:%M:%S}  {dur((e - b).total_seconds()):>8}  {app[:20]:<20}  {title[:70]}")
+    return 0
 
 def main():
     a = sys.argv[1:]
@@ -113,6 +161,8 @@ def main():
         for c in json.loads(subprocess.run(["hyprctl", "-j", "clients"], capture_output=True, text=True).stdout or "[]"):
             print(f"{c['class']:<32} ws={c['workspace']['name']:<16} {c['title'][:60]}")
         return 0
+    if cmd == "activity":
+        return activity(float(rest[0]) if rest else 4)
     if cmd == "shell" and len(rest) >= 2:
         return subprocess.run(["qs", "-p", os.path.join(REPO, "shell"), "ipc", "call", *rest]).returncode
     print(__doc__.strip(), file=sys.stderr); return 2

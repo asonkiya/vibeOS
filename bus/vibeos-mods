@@ -43,6 +43,7 @@ def wrap(surface, code):
   const vibeos = {{
     adapter(a) {{ V.adapters[{s}] = a; V.sync(true); }},
     onCleanup(f) {{ undo.push(f); }},
+    chapter(o) {{ vibeos.adapter(V.readerAdapter(o || {{}}, f => undo.push(f))); }},
     send: V.send,
   }};
   const run = () => {{ try {{

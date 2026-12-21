@@ -13,7 +13,7 @@ RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 # Warnings seen on every healthy start; anything else is reported.
 BENIGN = ["Failed to register with host portal", "was not previously tracked"]
 IPC_TARGETS = ["dev", "health", "launcher", "wheel", "bus", "vibe", "switcher", "notifications", "control",
-               "audio", "media", "system", "overview", "windows", "clipboard", "compositor"]
+               "audio", "media", "system", "overview", "windows", "clipboard", "compositor", "activity"]
 
 fails = 0
 def out(level, name, detail=""):

@@ -17,6 +17,21 @@
         "key": "T",
         "code": "t",
         "label": "Contents"
+      },
+      "text": {
+        "key": "X",
+        "code": "x",
+        "label": "Chapter text (for vibe)"
+      },
+      "look": {
+        "key": "Y",
+        "code": "y",
+        "label": "Reading style"
+      },
+      "top": {
+        "key": "G",
+        "code": "g",
+        "label": "Top of chapter"
       }
     }
   },

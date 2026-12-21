@@ -35,7 +35,10 @@ Beyond the desktop: mods/<host>.css|.js change a website (every Chrome tab and w
 mods/app/<desktop id>.css|.js an Electron app, live on save (bus/mod-runtime.js documents the
 `vibeos` API scripts get: adapters with actions and a record). `bin/vibe ls|focused|get|do|eval`
 reads and drives what's open: e.g. `bin/vibe eval web:github.com 'document.title'` to inspect
-a page before writing its mod, `bin/vibe do ID ACTION` to try an action.
+a page before writing its mod, `bin/vibe do ID ACTION` to try an action. `bin/vibe do youtube.com
+transcript` gives a video's text, `bin/vibe do <reading site> text` a chapter's. Reading sites:
+`vibeos.chapter({...})` in a mod (see mods/novellunar.com.js). `bin/vibe activity [hours]` shows
+what the owner had in front of them (personal data: use it only when they ask about it).
 Finish with one or two plain sentences saying what changed."""
 
 

@@ -22,7 +22,7 @@ ShellRoot {
 
   Dev {}
   // Singletons load when first used; these only answer IPC, so use them here.
-  readonly property var ipcOnly: [Snap, Media, Health]
+  readonly property var ipcOnly: [Snap, Media, Health, Activity]
 
   Wallpaper {}
   Dock {}

@@ -5,6 +5,12 @@
 # Super+Ctrl+Shift+R. Undo a bad edit with the vibe HUD's Changes tab or git;
 # this only restarts.
 repo=$(cd "$(dirname "$0")/.." && pwd)
+# The shell writes the activity log (shell/system/Activity.qml); end it cleanly.
+log=${XDG_STATE_HOME:-$HOME/.local/state}/desk/activity.tsv
+if pgrep -f "qs -p $repo/shell" >/dev/null && [ -f "$log" ]; then
+  mode=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("wheelMode","normal"))' "$HOME/.config/vibeos/settings.json" 2>/dev/null || echo normal)
+  printf '%s\tstop\t\t\t%s\t\t\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$mode" >> "$log"
+fi
 pkill -f "qs -p $repo/shell" ; pkill -f "$repo/bus/vibeos-bus" ; pkill -f "$repo/bus/vibeos-mods" ; pkill -f "$repo/apps/vibeos-electron"
 pkill -f "$repo/compositor/reload-watch.sh" ; pkill -f "inotifywait -mrq .* $repo/shell"
 pkill -f "inotifywait -mq .* $repo/mods"

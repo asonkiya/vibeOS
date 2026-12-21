@@ -22,8 +22,11 @@ function hostOf(url) {
 function matches(tabHost, host) {
   return host === "*" || tabHost === host || tabHost.endsWith("." + host);
 }
+// Whether it went out: the worker can be woken by a page before the bus is
+// connected, and what didn't go out must not count as sent.
 function send(msg) {
-  if (port) try { port.postMessage(Object.assign({ v: 0 }, msg)); } catch {}
+  if (!port) return false;
+  try { port.postMessage(Object.assign({ v: 0 }, msg)); return true; } catch { return false; }
 }
 const web = tab => tab.id && /^https?:/.test(tab.url || "");
 
@@ -81,22 +84,25 @@ async function setScript(surface, js, persist) {
 }
 
 // --- surfaces: every page, as the runtime reports it ----------------------
-chrome.runtime.onUserScriptMessage?.addListener((msg, sender) => {
+chrome.runtime.onUserScriptMessage?.addListener((msg, sender, reply) => {
   const tab = sender.tab;
   if (!tab || !msg) return;
   const id = "tab-" + tab.id, surface = "web:" + hostOf(tab.url);
   if (msg.type === "gone") { pages.delete(tab.id); send({ type: "gone", id }); return; }
   if (msg.type !== "adapter") { send(msg); return; }   // a mod's own message
   const p = pages.get(tab.id) || {};
-  const announce = { type: "announce", surface, kind: msg.kind, id, actions: msg.actions, focused: !!msg.focused };
-  const record = { type: "record", id, kind: msg.kind, record: msg.record };
-  if (JSON.stringify(announce) !== p.announce) send(announce);
-  if (JSON.stringify(record) !== p.record) send(record);
-  pages.set(tab.id, { announce: JSON.stringify(announce), record: JSON.stringify(record) });
+  const announce = JSON.stringify({ type: "announce", surface, kind: msg.kind, id, actions: msg.actions, focused: !!msg.focused });
+  const record = JSON.stringify({ type: "record", id, kind: msg.kind, record: msg.record });
+  const a = announce === p.announce || send(JSON.parse(announce));
+  const r = record === p.record || send(JSON.parse(record));
+  pages.set(tab.id, { announce: a ? announce : null, record: r ? record : null });
+  reply(a && r);   // false: the runtime sends it again
 });
 chrome.tabs.onRemoved.addListener(id => {
   applied.delete(id);
-  if (pages.delete(id)) send({ type: "gone", id: "tab-" + id });
+  // Always: the worker may have restarted since the tab announced itself.
+  pages.delete(id);
+  send({ type: "gone", id: "tab-" + id });
 });
 
 async function tabFor(id) {
@@ -104,7 +110,7 @@ async function tabFor(id) {
   if (/^tab-\d+$/.test(id)) return Number(id.slice(4));
   const host = id.replace(/^web:/, "");
   const tabs = (await chrome.tabs.query({})).filter(t => web(t) && matches(hostOf(t.url), host));
-  const focused = [...pages].find(([tid, p]) => tabs.some(t => t.id === tid) && JSON.parse(p.announce).focused);
+  const focused = [...pages].find(([tid, p]) => tabs.some(t => t.id === tid) && p.announce && JSON.parse(p.announce).focused);
   return focused ? focused[0] : tabs[0] && tabs[0].id;
 }
 
