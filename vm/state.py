@@ -16,7 +16,7 @@ def qs(*a):
 
 aw = j("activewindow") or {}
 print("focused:", aw.get("class"), "|", (aw.get("title") or "")[:60], "| ws", (aw.get("workspace") or {}).get("name"))
-wss = sorted(j("workspaces") or [], key=lambda w: w["id"])
+wss = sorted(j("workspaces") or [], key=lambda w: w.get("id", 1 << 30))  # special workspaces have no id (0.57.2)
 print("workspaces:", " ".join(f"{w['name']}({w['windows']})" for w in wss))
 for c in j("clients") or []:
     kind = "float" if c["floating"] else "tile "
