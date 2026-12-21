@@ -1,0 +1,12 @@
+#!/bin/bash
+# Lets the agent run sudo over SSH without a password, in the VM only. Run it
+# once yourself (it asks for your password):   ~/vibeOS/vm/grant-sudo
+# Undo:   sudo rm /etc/sudoers.d/90-vibeos-agent
+set -e
+rule="$USER ALL=(ALL) NOPASSWD: ALL"
+tmp=$(mktemp)
+echo "$rule" > "$tmp"
+sudo visudo -cf "$tmp" >/dev/null
+sudo install -m 0440 -o root -g root "$tmp" /etc/sudoers.d/90-vibeos-agent
+rm -f "$tmp"
+echo "done: sudo no longer asks $USER for a password"
