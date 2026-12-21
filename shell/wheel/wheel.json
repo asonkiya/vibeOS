@@ -211,12 +211,6 @@
      "open": "org.gnome.Nautilus"
     },
     {
-     "key": "M",
-     "code": "m",
-     "label": "Messages",
-     "open": "Google Messages"
-    },
-    {
      "key": "C",
      "code": "c",
      "label": "Screenshot",
