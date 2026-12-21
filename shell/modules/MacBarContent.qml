@@ -9,6 +9,7 @@ import qs.control
 import qs.system
 import qs.compositor
 import qs.overview
+import qs.bus
 import qs.wheel
 import Quickshell.Services.UPower
 import Quickshell.Services.Pipewire
@@ -25,7 +26,14 @@ Item {
     if (!t) return [{ label: "Mission Control", shortcut: "Super ↑", action: () => OverviewState.open = true }];
     const e = Apps.entry(t.appId);
     const same = ToplevelManager.toplevels.values.filter(w => w.appId === t.appId);
+    // The focused page or app's own actions (mods/ adapters), like a macOS app menu.
+    const f = Bus.focused;
+    const own = f && f.actions.length ? [...f.actions.map(a => {
+      const l = Kinds.action(f.kind, a).label;
+      return { label: l.charAt(0).toUpperCase() + l.slice(1), action: () => Bus.invoke(f.id, a) };
+    }), { separator: true }] : [];
     return [
+      ...own,
       { label: "New Window", enabled: !!e, action: () => e.execute() },
       { separator: true },
       { label: "Tile Left", shortcut: "Super Ctrl ←", action: () => Snap.snap("left") },
@@ -98,7 +106,6 @@ Item {
       }
       Menu { id: appMenu; anchorItem: appButton }
     }
-    SurfaceWidget { anchors.verticalCenter: parent.verticalCenter }
   }
 
   Row {

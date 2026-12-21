@@ -1,7 +1,9 @@
 pragma Singleton
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import QtQuick
+import qs
 
 // The shell's view of the vibeOS bus (bus/vibeos-bus, INTEROP.md v0).
 // The bus replays current announces and records on connect, so a reload
@@ -17,11 +19,28 @@ Singleton {
   property var lastResult: null
   readonly property bool connected: sock.connected
 
-  // The focused surface's announce merged with its record, or null.
+  // The focused surface's announce merged with its record, or null. The
+  // compositor decides: the surface of the active window's app whose title
+  // that window shows (Chrome: "<page> - Google Chrome"). A page's own focus
+  // flag only breaks ties: it goes false whenever a shell surface (the wheel,
+  // Spotlight) takes the keyboard, and Electron's is unreliable.
   readonly property var focused: {
-    const ids = Object.keys(surfaces).filter(id => surfaces[id].focused);
-    const id = ids.length ? ids[ids.length - 1] : null;
+    const t = ToplevelManager.activeToplevel;
+    const mine = Object.keys(surfaces).filter(id => ownsActiveWindow(surfaces[id]));
+    const titled = mine.filter(id => records[id] && records[id].title && t && t.title.startsWith(records[id].title));
+    const id = titled.find(id => surfaces[id].focused) || titled[0]
+            || mine.find(id => surfaces[id].focused) || (mine.length === 1 ? mine[0] : null);
     return id ? Object.assign({ record: records[id] || null }, surfaces[id]) : null;
+  }
+  function ownsActiveWindow(s): bool {
+    const t = ToplevelManager.activeToplevel;
+    if (!t || !s.surface) return false;
+    if (s.surface.startsWith("web:")) return /chrome|chromium/i.test(t.appId);
+    if (s.surface.startsWith("app:")) {
+      const e = Apps.entry(t.appId);
+      return (e && e.id === s.surface.slice(4)) || t.appId === s.surface.slice(4);
+    }
+    return false;
   }
 
   function invoke(id: string, action: string): void {
@@ -65,6 +84,7 @@ Singleton {
   IpcHandler {
     target: "bus"
     function state(): string { return JSON.stringify({ connected: root.connected, surfaces: root.surfaces, records: root.records }); }
+    function focused(): string { return JSON.stringify(root.focused); }
     function invoke(id: string, action: string): void { root.invoke(id, action); }
   }
 }

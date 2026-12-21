@@ -82,9 +82,10 @@ def main():
             if "-a" in rest: out(rec.get(i))
         return 0
     if cmd == "focused":
-        ann, rec = asyncio.run(snapshot())
-        f = next((x for x in ann.values() if x.get("focused")), None)
-        out(dict(f, record=rec.get(f["id"])) if f else "nothing focused announces itself")
+        # The shell's view: it knows which window the compositor has active.
+        r = subprocess.run(["qs", "-p", os.path.join(REPO, "shell"), "ipc", "call", "bus", "focused"], capture_output=True, text=True)
+        f = json.loads(r.stdout or "null") if r.returncode == 0 else None
+        out(f if f else "nothing focused announces itself")
         return 0
     if cmd == "get" and rest:
         ann, rec = asyncio.run(snapshot())

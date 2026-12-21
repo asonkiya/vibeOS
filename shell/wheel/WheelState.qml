@@ -70,10 +70,17 @@ Singleton {
   readonly property var pageMenu: {
     const f = Bus.focused;
     if (!f) return { title: "No page", items: [] };
-    return { title: Kinds.title(f.kind), items: f.actions.map(a => {
-      const k = Kinds.action(f.kind, a);
-      return { key: k.key, code: k.code, label: k.label, invoke: { id: f.id, action: a } };
-    }) };
+    // Keys from kinds.json; otherwise the first letter of the name not yet
+    // taken (explorer E, extensions X), then digits.
+    const used = new Set(), items = [];
+    for (const a of f.actions) {
+      const k = Kinds.action(f.kind, a), known = ((Kinds.table[f.kind] || {}).actions || {})[a];
+      let code = known ? k.code : [...a.toLowerCase()].find(c => /[a-z]/.test(c) && !used.has(c))
+                              || "123456789".split("").find(c => !used.has(c));
+      used.add(code);
+      items.push({ key: code.length === 1 ? code.toUpperCase() : k.key, code: code, label: k.label, invoke: { id: f.id, action: a } });
+    }
+    return { title: Kinds.title(f.kind), items: items };
   }
   readonly property var items: menu.items
 
