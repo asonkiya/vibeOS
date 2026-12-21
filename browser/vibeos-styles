@@ -50,14 +50,24 @@ async def main():
         sys.exit(1)   # the bus went away: restart-shell.sh restarts us with it
 
     async def watch():
-        p = await asyncio.create_subprocess_exec(
-            "inotifywait", "-mq", "-e", "close_write,moved_to,create,delete,moved_from", "--format", "%f", DIR,
-            stdout=asyncio.subprocess.PIPE)
-        while line := await p.stdout.readline():
-            f = line.decode().strip()
-            if f.endswith(".css") and not f.startswith("."):
-                send(style(f[:-4]))
-                await writer.drain()
+        # If the directory itself goes (git stash/checkout can remove it), the
+        # watch dies with it: make it again and watch the new one.
+        while True:
+            os.makedirs(DIR, exist_ok=True)
+            p = await asyncio.create_subprocess_exec(
+                "inotifywait", "-mq", "-e", "close_write,moved_to,create,delete,moved_from,delete_self,move_self",
+                "--format", "%e %f", DIR, stdout=asyncio.subprocess.PIPE)
+            while line := await p.stdout.readline():
+                events, _, f = line.decode().rstrip("\n").partition(" ")
+                if "DELETE_SELF" in events or "MOVE_SELF" in events:
+                    p.kill(); break
+                if f.endswith(".css") and not f.startswith("."):
+                    send(style(f[:-4]))
+                    await writer.drain()
+            await p.wait()
+            await asyncio.sleep(0.2)
+            for h in hosts(): send(style(h))
+            await writer.drain()
 
     for h in hosts(): send(style(h))   # anyone already connected
     await writer.drain()
