@@ -14,6 +14,7 @@
 #   vm/vm push                  copy the working tree's shell/ compositor/ agent/ to the VM (try an edit)
 #   vm/vm check [--fresh] [--reload]  is the session healthy? (vm/check.py; --fresh restarts the shell
 #                               as login does, --reload times a save through to a reload)
+#   vm/vm measure [N]           edit-to-visible latency on real Hyprland (vm/measure.sh)
 #   vm/vm sync                  ship this repo's master to the VM (bundle + fast-forward); uncommitted
 #                               changes there are stashed first (git stash list in the VM)
 #
@@ -68,6 +69,7 @@ case "$cmd" in
     sh_ "grim -g '$1,$2 $3x$4' /tmp/vm-zoom.png" && scp -q "$HOST:/tmp/vm-zoom.png" "$SHOTS/vm-$n.png"
     echo "$SHOTS/vm-$n.png" ;;
   state) state ;;
+  measure) scp -q vm/measure.sh "$HOST:/tmp/vm-measure.sh"; sh_ "bash /tmp/vm-measure.sh ${1:-5}" ;;
   check) scp -q vm/check.py "$HOST:/tmp/vm-check.py"; sh_ "python3 /tmp/vm-check.py $*" ;;
   click|move|drag|scroll) push_tool; sh_ "python3 /tmp/vpointer $cmd $*" ;;
   key) for c in "$@"; do chord "$c"; sleep 0.08; done ;;
@@ -86,5 +88,5 @@ case "$cmd" in
     # Quickshell misses files git replaces, and Hyprland can catch hyprland.lua
     # mid-replace and keep a "cannot open" error: reload both.
     sh_ "sleep 0.3; qs -p ~/vibeOS/shell ipc call dev reload; hyprctl dispatch 'hl.dsp.reload_config()'" >/dev/null 2>&1 || true ;;
-  *) sed -n '2,19p' "$0"; exit 1 ;;
+  *) sed -n '2,20p' "$0"; exit 1 ;;
 esac

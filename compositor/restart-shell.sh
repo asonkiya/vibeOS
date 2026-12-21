@@ -6,6 +6,7 @@
 # this only restarts.
 repo=$(cd "$(dirname "$0")/.." && pwd)
 pkill -f "qs -p $repo/shell" ; pkill -f "$repo/bus/vibeos-bus"
+pkill -f "$repo/compositor/reload-watch.sh" ; pkill -f "inotifywait -mrq .* $repo/shell"
 sleep 0.3
 setsid "$repo/bus/vibeos-bus" serve >/dev/null 2>&1 &
 # reload-watch.sh reloads the shell on every save (Quickshell's own watch

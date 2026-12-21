@@ -14,7 +14,8 @@ mkdir -p "$(dirname "$log")"
 exec 9>"$(dirname "$log")/reload-watch.lock"
 flock -n 9 || exit 0
 
-inotifywait -mrq -e close_write,moved_to,create --format '%w%f' "$repo/shell" "$repo/compositor" |
+# 9>&-: inotifywait mustn't hold the lock, or a leftover one blocks the next watcher.
+inotifywait -mrq -e close_write,moved_to,create --format '%w%f' "$repo/shell" "$repo/compositor" 9>&- |
 while read -r f; do
   shell=0 hypr=0
   # Coalesce a burst (git checkout, rsync) into one reload of each.
@@ -24,7 +25,7 @@ while read -r f; do
       "$repo"/shell/*.qml|"$repo"/shell/*.js) shell=1 ;;
       "$repo"/compositor/hyprland.lua) hypr=1 ;;
     esac
-    read -r -t 0.08 f || break
+    read -r -t 0.02 f || break
   done
   if [ $shell = 1 ]; then
     echo "$(date +%s%3N) shell" >> "$log"
