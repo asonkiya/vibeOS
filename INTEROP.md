@@ -70,7 +70,24 @@ Rules:
 {"v":0,"type":"style","surface":"web:github.com","css":"body { background: #1e1e2e !important; }"}
 ```
 
-**Style-sync**: a surface host (the extension, on connect) asks for every current style; the style source answers with one `style` per surface.
+**Script** (v0, added 2026-12-21): run code in a surface, now and on every load while `persist` is true. `web:*` / `app:*` mean every page / every app window (vibeOS sends its mod runtime, `bus/mod-runtime.js`, this way). vibeOS wraps each mod so a new version undoes the old one; with `persist` false the code runs once (vibeOS uses it to undo a deleted mod).
+
+```json
+{"v":0,"type":"script","surface":"web:youtube.com","js":"...","persist":true}
+```
+
+**Eval** / **eval-result** (v0, added 2026-12-21): run an expression in one surface (`id`, or a surface name meaning its focused instance) and get the value back; `req` pairs them. Optional `world: "MAIN"` for a web page's own JS world. Used by `bin/vibe eval`.
+
+```json
+{"v":0,"type":"eval","id":"tab-381","code":"document.title","req":"a1b2"}
+{"v":0,"type":"eval-result","id":"tab-381","req":"a1b2","ok":true,"value":"Example Domain"}
+```
+
+`invoke` and `result` may also carry `req` (and `invoke` `args`, `result` `value`/`error`), so a caller can wait for its own answer.
+
+Every web page and Electron window on vibeOS announces itself (ids `tab-<n>`, `app-<target>`): kind `page` (record `{title, url}`) unless a mod declares an adapter with its own kind, actions and record. Kinds vibeOS uses so far: `page`, `editor` (VS Code), `video` (YouTube), `demo`.
+
+**Style-sync**: a surface host (the extension, on connect) asks for every current style and script; the source answers with one `style` or `script` per surface.
 
 ```json
 {"v":0,"type":"style-sync"}
@@ -109,4 +126,5 @@ Kind schemas live with the project that defines them and are listed here once st
 ## Changelog
 
 - v0, 2026-12-18: first draft. Nothing implements it yet.
+- v0, 2026-12-21: added `script`, `eval`/`eval-result`, `req` on invoke/result, and every page/window announcing itself (kind `page`). Additive.
 - v0, 2026-12-21: added `style` and `style-sync` (additive: older readers drop unknown types). Implemented by vibeOS's `browser/extension`, `apps/vibeos-electron` and `bus/vibeos-styles`; adaptive-ui has no code yet.

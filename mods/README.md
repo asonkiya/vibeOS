@@ -1,8 +1,17 @@
-Styles, applied live (no reload, no restart) through the vibeOS bus:
+Mods: change any website or Electron app, live (no reload, no restart).
 
-- `<host>.css` restyles that site and its subdomains in every Chrome tab and
-  web-app window (the vibeOS extension, `browser/extension`).
-- `app/<desktop id>.css` restyles that Electron app (`apps/vibeos-electron`;
-  `apps/install-electron.sh` opens the apps up), e.g. `app/com.microsoft.VSCode.css`.
+- `<host>.css` / `<host>.js`: that site and its subdomains, in every Chrome tab
+  and web-app window (the vibeOS extension, `browser/extension`).
+- `app/<desktop id>.css` / `.js`: that Electron app, e.g.
+  `app/com.microsoft.VSCode.js` (`apps/vibeos-electron`; `apps/install-electron.sh`
+  opens the apps up).
 
-Delete a file to remove its style. Pushed by `bus/vibeos-styles`.
+Scripts run once the page exists and get a `vibeos` object
+(`bus/mod-runtime.js`): `vibeos.adapter({ kind, actions, record })` turns the
+page into a typed surface whose actions appear in the app menu, the wheel's
+Page layer and Spotlight, and in `bin/vibe ls`; `vibeos.onCleanup(fn)` undoes
+what the script did. Saving a file again replaces the old version; deleting it
+undoes it. Pushed by `bus/vibeos-mods`.
+
+`bin/vibe eval web:<host> 'JS'` is the quickest way to look at a page before
+writing its mod.
