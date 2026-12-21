@@ -23,7 +23,7 @@ Item {
   function appMenuItems() {
     const t = active;
     if (!t) return [{ label: "Mission Control", shortcut: "Super ↑", action: () => OverviewState.open = true }];
-    const e = DesktopEntries.heuristicLookup(t.appId);
+    const e = Apps.entry(t.appId);
     const same = ToplevelManager.toplevels.values.filter(w => w.appId === t.appId);
     return [
       { label: "New Window", enabled: !!e, action: () => e.execute() },
@@ -44,7 +44,7 @@ Item {
   readonly property var active: ToplevelManager.activeToplevel
   readonly property string appName: {
     if (!active) return "Desktop";
-    const e = DesktopEntries.heuristicLookup(active.appId);
+    const e = Apps.entry(active.appId);
     return e ? e.name : active.appId;
   }
 

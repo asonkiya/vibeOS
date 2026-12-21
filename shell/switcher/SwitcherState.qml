@@ -34,7 +34,7 @@ Singleton {
     for (const t of mru) {
       const id = (t.appId || "?").toLowerCase();
       if (seen[id]) { seen[id].windows.push(t); continue; }
-      seen[id] = { id: id, entry: DesktopEntries.heuristicLookup(t.appId), windows: [t] };
+      seen[id] = { id: id, entry: Apps.entry(t.appId), windows: [t] };
       out.push(seen[id]);
     }
     return out;

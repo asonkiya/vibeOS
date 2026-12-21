@@ -97,7 +97,7 @@ LazyLoader {
                 IconImage {
                   required property var modelData
                   implicitSize: 20
-                  readonly property var entry: DesktopEntries.heuristicLookup((modelData.lastIpcObject || {}).class || "")
+                  readonly property var entry: Apps.entry((modelData.lastIpcObject || {}).class || "")
                   source: entry ? Quickshell.iconPath(entry.icon, true) : ""
                 }
               }

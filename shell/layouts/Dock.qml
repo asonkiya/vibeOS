@@ -51,7 +51,8 @@ Variants {
     function key(s) { return (s || "").toLowerCase(); }
     function windowsOf(it) {
       return toplevels.filter(t => key(t.appId) === it.id
-                                || (it.entry && key(t.appId) === key(it.entry.startupClass)));
+                                || (it.entry && key(t.appId) === key(it.entry.startupClass))
+                                || (it.entry && (Apps.entry(t.appId) || {}).id === it.entry.id));
     }
     readonly property var items: {
       // byId/heuristicLookup don't notify; depending on the list re-runs this
@@ -61,14 +62,14 @@ Variants {
                                     .filter(it => it.entry);
       const extra = [];
       for (const t of toplevels) {
-        const e = DesktopEntries.heuristicLookup(t.appId);
+        const e = Apps.entry(t.appId);
         const it = { id: key(t.appId), desktopId: e ? e.id : t.appId, entry: e, extra: true, section: "running" };
         if (!it.id || [...pinned, ...extra].some(p => windowsOf(p).includes(t))) continue;
         extra.push(it);
       }
       // Minimized windows, one icon each, at the end (like macOS's right side).
       const mins = Compositor.minimized.map(m => ({ id: "min:" + m.address, minimized: m, extra: true, section: "minimized",
-                                                    entry: DesktopEntries.heuristicLookup(m.appId) }));
+                                                    entry: Apps.entry(m.appId) }));
       return [...pinned, ...extra, ...mins];
     }
     onItemsChanged: Health.report("dockItems", items.length)
