@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Pushes mods (styles and scripts) to surfaces over the vibeOS bus.
+
+Watches the repo's mods/ directory:
+  mods/<host>.css, mods/<host>.js            -> surface web:<host>  (browser/extension)
+  mods/app/<desktop id>.css, .../<id>.js     -> surface app:<id>    (apps/vibeos-electron)
+On every save it sends INTEROP `style` {surface, css} or `script`
+{surface, js, persist}; deleting a file sends css "" or a script that undoes
+the mod (persist false). Scripts arrive wrapped: run after the DOM exists,
+with the `vibeos` API, undoing the previous version first (bus/mod-runtime.js
+documents the API). The runtime itself goes out as the script for web:* and
+app:* (every page and window), before any mod. Answers "style-sync" (a host
+connecting) with everything. Started with the bus by
+compositor/restart-shell.sh; needs inotifywait.
+"""
+import asyncio, json, os, sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.join(REPO, "mods")
+DIRS = {ROOT: "web:", os.path.join(ROOT, "app"): "app:"}
+RUNTIME = os.path.join(REPO, "bus", "mod-runtime.js")
+
+def sock_path():
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return os.path.join(base, "vibeos", "bus.sock")
+
+def read(path):
+    try:
+        return open(path, encoding="utf-8").read()
+    except OSError:
+        return None
+
+def undo(surface):
+    return f"globalThis.__vibeos?.cleanups?.[{json.dumps(surface)}]?.();"
+
+def wrap(surface, code):
+    s = json.dumps(surface)
+    return f"""(() => {{
+  const V = globalThis.__vibeos; if (!V) return;
+  try {{ V.cleanups[{s}]?.(); }} catch (e) {{}}
+  const undo = [];
+  V.cleanups[{s}] = () => {{ for (const f of undo.reverse()) {{ try {{ f(); }} catch (e) {{}} }} delete V.adapters[{s}]; delete V.cleanups[{s}]; V.sync(true); }};
+  const vibeos = {{
+    adapter(a) {{ V.adapters[{s}] = a; V.sync(true); }},
+    onCleanup(f) {{ undo.push(f); }},
+    send: V.send,
+  }};
+  const run = () => {{ try {{
+{code}
+  }} catch (e) {{ console.error("vibeOS mod {surface}:", e); }} }};
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run, {{ once: true }});
+  else run();
+}})();
+//# sourceURL=vibeos-mod:{surface}"""
+
+def message(d, f):
+    name, ext = os.path.splitext(f)
+    surface = DIRS[d] + name
+    text = read(os.path.join(d, f))
+    if ext == ".css":
+        return {"v": 0, "type": "style", "surface": surface, "css": text or ""}
+    if ext == ".js":
+        if text is None:
+            return {"v": 0, "type": "script", "surface": surface, "js": undo(surface), "persist": False}
+        return {"v": 0, "type": "script", "surface": surface, "js": wrap(surface, text), "persist": True}
+    return None
+
+def runtime():
+    js = read(RUNTIME) or ""
+    return [{"v": 0, "type": "script", "surface": p + "*", "js": js, "persist": True} for p in ("web:", "app:")]
+
+def current():
+    out = runtime()
+    for d in DIRS:
+        os.makedirs(d, exist_ok=True)
+        for f in sorted(os.listdir(d)):
+            if not f.startswith(".") and f.endswith((".css", ".js")):
+                out.append(message(d, f))
+    return out
+
+async def main():
+    while True:   # the bus may start after us, or restart
+        try:
+            reader, writer = await asyncio.open_unix_connection(sock_path())
+            break
+        except OSError:
+            await asyncio.sleep(1)
+
+    async def send(msgs):
+        for m in msgs:
+            if m: writer.write(json.dumps(m).encode() + b"\n")
+        await writer.drain()
+
+    async def answer_syncs():
+        while line := await reader.readline():
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(msg, dict) and msg.get("type") == "style-sync":
+                await send(current())
+        sys.exit(1)   # the bus went away: restart-shell.sh restarts us with it
+
+    async def watch():
+        # If a directory itself goes (git stash/checkout can remove it), the
+        # watch dies with it: make them again and watch the new ones.
+        while True:
+            for d in DIRS: os.makedirs(d, exist_ok=True)
+            p = await asyncio.create_subprocess_exec(
+                "inotifywait", "-mq", "-e", "close_write,moved_to,create,delete,moved_from,delete_self,move_self",
+                "--format", "%w|%e|%f", *DIRS, os.path.dirname(RUNTIME), stdout=asyncio.subprocess.PIPE)
+            while line := await p.stdout.readline():
+                d, events, f = line.decode().rstrip("\n").split("|", 2)
+                d = d.rstrip("/")
+                if d == os.path.dirname(RUNTIME):   # bus/: only the runtime matters
+                    if f == os.path.basename(RUNTIME) and "DELETE" not in events: await send(runtime())
+                    continue
+                if "DELETE_SELF" in events or "MOVE_SELF" in events:
+                    p.kill(); break
+                if d in DIRS and not f.startswith(".") and f.endswith((".css", ".js")):
+                    await send([message(d, f)])
+            await p.wait()
+            await asyncio.sleep(0.2)
+            await send(current())
+
+    await send(current())   # anyone already connected
+    await asyncio.gather(answer_syncs(), watch())
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

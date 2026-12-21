@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""vibe: control what's on screen from the command line (for the vibe agent, and you).
+
+Surfaces are everything on the vibeOS bus: every web page (tab-<n>, web:<host>),
+every Electron window (app-<id>, app:<desktop id>), and anything else that
+announces itself (INTEROP.md). Address one by its id or its surface; a surface
+picks its focused instance, else the first.
+
+  vibe ls [-a]                  surfaces: id, surface, kind, actions, title (-a: full records)
+  vibe focused                  the focused surface, with its record
+  vibe get ID                   one surface's record (JSON)
+  vibe do ID ACTION [JSON]      run one of its actions
+  vibe eval ID 'JS'             run JS there and print the value (pages: the userScripts
+                                world, add --main for the page's own; apps: the window)
+  vibe windows                  the compositor's windows (class, title, workspace)
+  vibe shell TARGET FN [ARG..]  the shell's IPC (`qs ipc show` lists targets)
+
+Mods (live, no reload): mods/<host>.css|.js for sites, mods/app/<desktop id>.css|.js
+for Electron apps; bus/mod-runtime.js documents the `vibeos` API scripts get.
+"""
+import asyncio, json, os, subprocess, sys, uuid
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def sock_path():
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return os.path.join(base, "vibeos", "bus.sock")
+
+async def snapshot():
+    """Every announce and record the bus is holding (it replays them on connect)."""
+    r, w = await asyncio.open_unix_connection(sock_path())
+    ann, rec = {}, {}
+    try:
+        while True:
+            line = await asyncio.wait_for(r.readline(), 0.25)
+            if not line: break
+            m = json.loads(line)
+            if m.get("type") == "announce": ann[m["id"]] = m
+            elif m.get("type") == "record": rec[m["id"]] = m.get("record")
+    except asyncio.TimeoutError:
+        pass
+    w.close()
+    return ann, rec
+
+def resolve(ann, ref):
+    if ref in ann: return ref
+    mine = [a for a in ann.values() if a.get("surface") == ref]
+    for a in mine:
+        if a.get("focused"): return a["id"]
+    return mine[0]["id"] if mine else ref
+
+async def request(msg, reply_type, timeout=5):
+    r, w = await asyncio.open_unix_connection(sock_path())
+    msg = dict(msg, v=0, req=uuid.uuid4().hex[:12])
+    w.write(json.dumps(msg).encode() + b"\n"); await w.drain()
+    try:
+        while True:
+            line = await asyncio.wait_for(r.readline(), timeout)
+            if not line: break
+            m = json.loads(line)
+            if m.get("type") == reply_type and m.get("req") == msg["req"]:
+                return m
+    except asyncio.TimeoutError:
+        return {"ok": False, "error": f"no answer in {timeout} s (is the surface still there?)"}
+    finally:
+        w.close()
+
+def out(v):
+    print(v if isinstance(v, str) else json.dumps(v, indent=2, ensure_ascii=False))
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help", "help"):
+        print(__doc__.strip()); return 0
+    cmd, rest = a[0], a[1:]
+    if cmd == "ls":
+        ann, rec = asyncio.run(snapshot())
+        for i, x in sorted(ann.items(), key=lambda kv: (not kv[1].get("focused"), kv[1].get("surface", ""))):
+            title = (rec.get(i) or {}).get("title", "")
+            mark = "*" if x.get("focused") else " "
+            print(f"{mark} {i:<12} {x.get('surface',''):<28} {x.get('kind',''):<10} {','.join(x.get('actions', [])) or '-':<24} {title[:50]}")
+            if "-a" in rest: out(rec.get(i))
+        return 0
+    if cmd == "focused":
+        ann, rec = asyncio.run(snapshot())
+        f = next((x for x in ann.values() if x.get("focused")), None)
+        out(dict(f, record=rec.get(f["id"])) if f else "nothing focused announces itself")
+        return 0
+    if cmd == "get" and rest:
+        ann, rec = asyncio.run(snapshot())
+        out(rec.get(resolve(ann, rest[0])))
+        return 0
+    if cmd == "do" and len(rest) >= 2:
+        ann, _ = asyncio.run(snapshot())
+        args = json.loads(rest[2]) if len(rest) > 2 else {}
+        r = asyncio.run(request({"type": "invoke", "id": resolve(ann, rest[0]), "action": rest[1], "args": args}, "result"))
+        out(r.get("value") if r.get("ok") else f"error: {r.get('error')}")
+        return 0 if r.get("ok") else 1
+    if cmd == "eval" and len(rest) >= 2:
+        main_world = "--main" in rest
+        rest = [x for x in rest if x != "--main"]
+        ann, _ = asyncio.run(snapshot())
+        r = asyncio.run(request({"type": "eval", "id": resolve(ann, rest[0]), "code": rest[1],
+                                 "world": "MAIN" if main_world else None}, "eval-result"))
+        out(r.get("value") if r.get("ok") else f"error: {r.get('error')}")
+        return 0 if r.get("ok") else 1
+    if cmd == "windows":
+        for c in json.loads(subprocess.run(["hyprctl", "-j", "clients"], capture_output=True, text=True).stdout or "[]"):
+            print(f"{c['class']:<32} ws={c['workspace']['name']:<16} {c['title'][:60]}")
+        return 0
+    if cmd == "shell" and len(rest) >= 2:
+        return subprocess.run(["qs", "-p", os.path.join(REPO, "shell"), "ipc", "call", *rest]).returncode
+    print(__doc__.strip(), file=sys.stderr); return 2
+
+if __name__ == "__main__":
+    sys.exit(main())

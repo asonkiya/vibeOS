@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Live styles for Electron apps. For each app apps/install-electron.sh opened
-// up (a desktop override with X-VibeOS-Port), this watches its DevTools port,
-// keeps a connection to every window, and applies styles/app/<desktop id>.css
-// as a <style> element: now, and on every page load (so reloads and new
-// windows keep it). Styles arrive from the bus (INTEROP `style`, surface
-// app:<id>, pushed by bus/vibeos-styles). Started with the bus by
-// compositor/restart-shell.sh.
+// Mods for Electron apps. For each app apps/install-electron.sh opened up (a
+// desktop override with X-VibeOS-Port), this watches its DevTools port, keeps
+// a session with every window and applies what bus/vibeos-mods pushes:
+//   style  {surface:"app:<desktop id>", css}       a <style> element
+//   script {surface:"app:<id>"|"app:*", js, persist} code, now and on every load
+// "app:*" is the mod runtime (bus/mod-runtime.js): every window becomes a bus
+// surface (id "app-<target id>"), mods can declare adapters with actions, and
+// the bus can `invoke` those and `eval` code in a window (vibe CLI).
+// Started with the bus by compositor/restart-shell.sh.
 import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,16 +15,20 @@ import os from "node:os";
 
 const APPS_DIR = path.join(os.homedir(), ".local/share/applications");
 const SOCK = path.join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`, "vibeos/bus.sock");
+const SHIM = "globalThis.__vibeosSend = m => globalThis.__vibeosBinding(JSON.stringify(m));\n";
 const styles = new Map();     // app id -> css
-const targets = new Map();    // target id -> { app, ws, scriptId, css }
+const scripts = new Map();    // "app:*" | "app:<id>" -> { js, persist }
+const targets = new Map();    // target id -> session
 let apps = new Map();         // app id -> port
+let bus = null;
 
-// The style element, set (or emptied) idempotently, before or after the DOM exists.
-const expr = css => `(() => { const put = () => {
+const styleExpr = css => `(() => { const put = () => {
   let s = document.getElementById("vibeos-style");
   if (!s) { s = document.createElement("style"); s.id = "vibeos-style"; (document.head || document.documentElement).appendChild(s); }
   s.textContent = ${JSON.stringify(css)}; };
   if (document.documentElement) put(); else document.addEventListener("DOMContentLoaded", put); })()`;
+
+function send(msg) { if (bus) bus.write(JSON.stringify(Object.assign({ v: 0 }, msg)) + "\n"); }
 
 function scanApps() {
   const found = new Map();
@@ -38,29 +44,73 @@ function call(t, method, params = {}) {
   return new Promise(resolve => {
     const id = nextId++;
     t.pending.set(id, resolve);
-    t.ws.send(JSON.stringify({ id, method, params }));
+    try { t.ws.send(JSON.stringify({ id, method, params })); } catch { resolve({}); }
   });
 }
+const evaluate = (t, expression) =>
+  call(t, "Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
 
-async function apply(t) {
+// Make the window's on-load script for `key` be `source` (or nothing), and run it now.
+async function install(t, key, source, now) {
+  if (t.installed.get(key)?.source === source) return;
+  const old = t.installed.get(key);
+  if (old) await call(t, "Page.removeScriptToEvaluateOnNewDocument", { identifier: old.id });
+  t.installed.delete(key);
+  if (source) {
+    const r = await call(t, "Page.addScriptToEvaluateOnNewDocument", { source });
+    t.installed.set(key, { id: r?.result?.identifier, source });
+  }
+  if (now) await evaluate(t, now);
+}
+
+async function applyAll(t) {
+  const rt = scripts.get("app:*");
+  if (rt) await install(t, "runtime", SHIM + rt.js, SHIM + rt.js);
+  const s = scripts.get("app:" + t.app);
+  if (s) await install(t, "script", s.persist ? SHIM + s.js : "", SHIM + s.js);
   const css = styles.get(t.app) || "";
-  if (t.css === css) return;
-  t.css = css;
-  if (t.scriptId) await call(t, "Page.removeScriptToEvaluateOnNewDocument", { identifier: t.scriptId });
-  const r = await call(t, "Page.addScriptToEvaluateOnNewDocument", { source: expr(css) });
-  t.scriptId = r?.result?.identifier;
-  await call(t, "Runtime.evaluate", { expression: expr(css) });
+  await install(t, "style", css ? styleExpr(css) : "", styleExpr(css));
 }
 
 function attach(app, info) {
-  const t = { app, ws: new WebSocket(info.webSocketDebuggerUrl), pending: new Map(), scriptId: null, css: null };
+  const t = { app, tid: info.id, id: "app-" + info.id, ws: new WebSocket(info.webSocketDebuggerUrl),
+              pending: new Map(), installed: new Map(), sent: {} };
   targets.set(info.id, t);
-  t.ws.onopen = async () => { await call(t, "Page.enable"); apply(t); };
+  t.ws.onopen = async () => {
+    await call(t, "Page.enable");
+    await call(t, "Runtime.enable");
+    await call(t, "Runtime.addBinding", { name: "__vibeosBinding" });
+    applyAll(t);
+  };
   t.ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.id && t.pending.has(m.id)) { t.pending.get(m.id)(m); t.pending.delete(m.id); }
+    if (m.id && t.pending.has(m.id)) { t.pending.get(m.id)(m); t.pending.delete(m.id); return; }
+    if (m.method === "Runtime.bindingCalled" && m.params.name === "__vibeosBinding") fromPage(t, m.params.payload);
   };
-  t.ws.onclose = t.ws.onerror = () => targets.delete(info.id);
+  t.ws.onclose = t.ws.onerror = () => {
+    if (targets.delete(info.id)) send({ type: "gone", id: t.id });
+  };
+}
+
+// What the runtime in a window says: its adapter (announce + record), or a mod's own message.
+function fromPage(t, payload) {
+  let msg; try { msg = JSON.parse(payload); } catch { return; }
+  if (msg.type === "gone") return;   // a reload; the window itself stays
+  if (msg.type !== "adapter") { send(msg); return; }
+  const announce = { type: "announce", surface: "app:" + t.app, kind: msg.kind, id: t.id, actions: msg.actions, focused: !!msg.focused };
+  const record = { type: "record", id: t.id, kind: msg.kind, record: msg.record };
+  for (const [k, m] of [["announce", announce], ["record", record]]) {
+    const s = JSON.stringify(m);
+    if (s !== t.sent[k]) { t.sent[k] = s; send(m); }
+  }
+}
+
+function targetFor(id) {
+  // "app-<target id>", or a surface ("app:<desktop id>": its focused window, else the first).
+  const all = [...targets.values()];
+  if (id.startsWith("app-")) return all.find(t => t.id === id);
+  const mine = all.filter(t => "app:" + t.app === id);
+  return mine.find(t => t.sent.announce && JSON.parse(t.sent.announce).focused) || mine[0];
 }
 
 async function poll() {
@@ -72,24 +122,50 @@ async function poll() {
   }
 }
 
+async function onBus(m) {
+  const surf = typeof m.surface === "string" && m.surface.startsWith("app:") ? m.surface : null;
+  if (m.type === "style" && surf) {
+    styles.set(surf.slice(4), m.css || "");
+    for (const t of targets.values()) if (t.app === surf.slice(4)) applyAll(t);
+  } else if (m.type === "script" && surf) {
+    scripts.set(surf, { js: m.js || "", persist: !!m.persist });
+    for (const t of targets.values()) if (surf === "app:*" || t.app === surf.slice(4)) applyAll(t);
+  } else if ((m.type === "invoke" || m.type === "eval") && typeof m.id === "string" && /^app[-:]/.test(m.id)) {
+    const t = targetFor(m.id);
+    if (m.type === "invoke") {
+      if (!t) return;
+      const r = await evaluate(t, `globalThis.__vibeos ? globalThis.__vibeos.invoke(${JSON.stringify(m.action)}, ${JSON.stringify(m.args || {})}) : ({ ok: false, error: "no runtime" })`);
+      const v = r?.result?.result?.value || {};
+      send({ type: "result", id: t.id, action: m.action, ok: !!v.ok, value: v.value, error: v.error, req: m.req });
+    } else {
+      if (!t) return send({ type: "eval-result", req: m.req, id: m.id, ok: false, error: "no such window" });
+      const r = await evaluate(t, m.code);
+      const ex = r?.result?.exceptionDetails;
+      send(Object.assign({ type: "eval-result", req: m.req, id: t.id },
+        ex ? { ok: false, error: ex.exception?.description || ex.text } : { ok: true, value: r?.result?.result?.value ?? null }));
+    }
+  }
+}
+
 function connectBus() {
   const s = net.createConnection(SOCK);
   let buf = "";
-  s.on("connect", () => s.write(JSON.stringify({ v: 0, type: "style-sync" }) + "\n"));
+  s.on("connect", () => {
+    bus = s;
+    send({ type: "style-sync" });
+    for (const t of targets.values()) { t.sent = {}; evaluate(t, "globalThis.__vibeos?.sync(true)"); }
+  });
   s.on("data", d => {
     buf += d;
     let i;
     while ((i = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, i); buf = buf.slice(i + 1);
       let m; try { m = JSON.parse(line); } catch { continue; }
-      if (m.type === "style" && typeof m.surface === "string" && m.surface.startsWith("app:")) {
-        styles.set(m.surface.slice(4), m.css || "");
-        for (const t of targets.values()) if (t.app === m.surface.slice(4)) apply(t);
-      }
+      onBus(m);
     }
   });
   s.on("error", () => {});
-  s.on("close", () => setTimeout(connectBus, 2000));   // the bus restarted
+  s.on("close", () => { bus = null; setTimeout(connectBus, 2000); });   // the bus restarted
 }
 
 scanApps();

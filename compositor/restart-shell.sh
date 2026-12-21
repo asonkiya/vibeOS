@@ -5,14 +5,14 @@
 # Super+Ctrl+Shift+R. Undo a bad edit with the vibe HUD's Changes tab or git;
 # this only restarts.
 repo=$(cd "$(dirname "$0")/.." && pwd)
-pkill -f "qs -p $repo/shell" ; pkill -f "$repo/bus/vibeos-bus" ; pkill -f "$repo/bus/vibeos-styles" ; pkill -f "$repo/apps/vibeos-electron"
+pkill -f "qs -p $repo/shell" ; pkill -f "$repo/bus/vibeos-bus" ; pkill -f "$repo/bus/vibeos-mods" ; pkill -f "$repo/apps/vibeos-electron"
 pkill -f "$repo/compositor/reload-watch.sh" ; pkill -f "inotifywait -mrq .* $repo/shell"
-pkill -f "inotifywait -mq .* $repo/styles"
+pkill -f "inotifywait -mq .* $repo/mods"
 sleep 0.3
 setsid "$repo/bus/vibeos-bus" serve >/dev/null 2>&1 &
-# Styles for sites and apps (styles/; waits for the bus), and the Electron
+# Mods for sites and apps (mods/: styles and scripts; waits for the bus), and the Electron
 # side of them (apps/install-electron.sh opens the apps up).
-setsid "$repo/bus/vibeos-styles" >/dev/null 2>&1 &
+setsid "$repo/bus/vibeos-mods" >/dev/null 2>&1 &
 command -v node >/dev/null && setsid "$repo/apps/vibeos-electron" >/dev/null 2>&1 &
 # reload-watch.sh reloads the shell on every save (Quickshell's own watch
 # misses some); with it running, turn Quickshell's off so a save reloads once.
