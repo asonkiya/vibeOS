@@ -52,3 +52,9 @@ html.vibeos-chat body, html.vibeos-chat body *:not(code, pre, code *, pre *) { f
 html.vibeos-chat [data-asset-chat-background-dark], html.vibeos-chat #main [style*="background-image"]:not(img) { opacity: 0 !important; }
 /* The icon rail down the left, in the darkest shade like Discord's server rail. */
 html.vibeos-chat header[data-testid="chatlist-header"] { background-color: var(--vibe-crust) !important; }
+/* The chat list takes 40% of the window by default (half a screen on a wide
+   one): a fixed, narrower column, and the conversation gets the rest. */
+html.vibeos-chat .two > div:has(> #side) { flex: 0 0 300px !important; max-width: 300px !important; }
+/* An overlay repeats the same 40% split (its divider drew a line down the
+   conversation at the old edge). */
+html.vibeos-chat .two > div:not(:has(#side, #main)) > div:first-child:nth-last-child(2) { flex: 0 0 300px !important; max-width: 300px !important; }
