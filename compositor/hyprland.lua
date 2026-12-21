@@ -156,9 +156,10 @@ if desktop and io.open(bars) then
         }) do
             hl.plugin.hyprbars.add_button({ bg_color = b[1], fg_color = b[1], size = 13, icon = "", action = b[2] })
         end
-        -- Apps that draw their own title bar: Chrome (tabs in it) and GNOME's
-        -- libadwaita apps (their own traffic lights, from compositor/gtk.css).
-        hl.window_rule({ name = "vibeos-csd-nobar", match = { class = "^(google-chrome|chromium|org\\.gnome\\..*|nautilus)$" }, ["hyprbars:no_bar"] = true })
+        -- Apps that draw their own title bar: Chrome (tabs in it), VS Code and
+        -- Obsidian (Electron, custom title bars) and GNOME's libadwaita apps
+        -- (their own traffic lights, from compositor/gtk.css).
+        hl.window_rule({ name = "vibeos-csd-nobar", match = { class = "^(google-chrome|chromium|org\\.gnome\\..*|nautilus|com\\.microsoft\\.VSCode|code|md\\.obsidian\\.Obsidian)$" }, ["hyprbars:no_bar"] = true })
     end)
     if not ok then print("vibeOS: hyprbars: " .. tostring(err)) end
 end

@@ -1,0 +1,30 @@
+#!/bin/bash
+# A throwaway Chrome with the vibeOS extension loaded, for working on the
+# extension and site styles without touching the owner's profile.
+#   browser/dev-chrome [URL]     (in the VM's session; vm/vm sh '...')
+# Branded Chrome ignores --load-extension since 137, so the extension is loaded
+# over the DevTools protocol (Extensions.loadUnpacked), which Chrome allows only
+# with a non-default profile and --enable-unsafe-extension-debugging. The
+# DevTools port is open to any local process while this runs: test profile only.
+set -e
+repo=$(cd "$(dirname "$0")/.." && pwd)
+dir=${VIBEOS_DEV_CHROME:-/tmp/vibeos-dev-chrome}
+port=${VIBEOS_DEV_CHROME_PORT:-9223}
+mkdir -p "$dir/NativeMessagingHosts"
+sed -e "s|/ABSOLUTE/PATH/TO/vibeOS|$repo|" -e "s|EXTENSION_ID|ifmglamlhbcdjjcciaonapoamcdbbkeh|" \
+  "$repo/bus/com.vibeos.bus.json" > "$dir/NativeMessagingHosts/com.vibeos.bus.json"
+setsid google-chrome-stable --user-data-dir="$dir" --no-first-run --no-default-browser-check \
+  --remote-debugging-port="$port" --enable-unsafe-extension-debugging "${1:-about:blank}" >/dev/null 2>&1 &
+for _ in $(seq 50); do curl -sf "http://127.0.0.1:$port/json/version" >/dev/null && break; sleep 0.2; done
+node - "$port" "$repo/browser/extension" <<'EOF'
+const [port, path] = process.argv.slice(2);
+const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+const ws = new WebSocket(webSocketDebuggerUrl);
+ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Extensions.loadUnpacked", params: { path } }));
+ws.onmessage = e => {
+  const m = JSON.parse(e.data);
+  if (m.id !== 1) return;
+  console.log(m.error ? `dev-chrome: ${m.error.message}` : `dev-chrome: loaded ${m.result.id}`);
+  process.exit(m.error ? 1 : 0);
+};
+EOF
