@@ -25,4 +25,9 @@ sudo pacman -S --needed --noconfirm claude-desktop
 # Tailscale without `tailscale up`: joining the tailnet is the owner's login.
 sudo pacman -S --needed --noconfirm tailscale
 sudo systemctl enable --now tailscaled.service
+# Ghostty needs an OpenGL the VM's virtual GPU doesn't give it (EGL BadMatch);
+# Mesa's software renderer does. Only for Ghostty, via a desktop-file override.
+mkdir -p ~/.local/share/applications
+sed 's|^Exec=ghostty|Exec=env LIBGL_ALWAYS_SOFTWARE=1 ghostty|' \
+  /usr/share/applications/com.mitchellh.ghostty.desktop > ~/.local/share/applications/com.mitchellh.ghostty.desktop
 echo "done: the new apps are in Spotlight (Super+Space)"
