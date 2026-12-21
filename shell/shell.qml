@@ -14,13 +14,15 @@ import qs.overview
 import qs.clipboard
 
 ShellRoot {
-  // In the Docker dev box Quickshell's per-file watch misses host-side atomic
-  // saves, so dev/watch.sh watches the directory and calls `qs ipc call dev reload`.
+  // Quickshell's per-file watch misses some atomic saves (Docker bind mounts,
+  // and in the VM saves that replace the file), so a directory watcher
+  // (dev/watch.sh in Docker, compositor/reload-watch.sh in the session) calls
+  // `qs ipc call dev reload` instead and starts the shell with this set.
   settings.watchFiles: Quickshell.env("VIBEOS_POLL_RELOAD") !== "1"
 
   Dev {}
   // Singletons load when first used; these only answer IPC, so use them here.
-  readonly property var ipcOnly: [Snap, Media]
+  readonly property var ipcOnly: [Snap, Media, Health]
 
   Wallpaper {}
   Dock {}

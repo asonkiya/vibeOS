@@ -14,6 +14,7 @@ qv=$(qs --version 2>/dev/null | awk '{print $2}')
 case "$hv" in 0.57.*) say "Hyprland $hv ok" ;; *) say "WARNING: Hyprland '$hv', config written for 0.57.x" ;; esac
 case "$qv" in 0.3.*) say "Quickshell $qv ok" ;; *) say "WARNING: Quickshell '$qv', shell written for 0.3.x" ;; esac
 command -v python3 >/dev/null || { say "python3 is needed for the bus"; exit 1; }
+command -v inotifywait >/dev/null || say "WARNING: inotifywait missing (inotify-tools): saves Quickshell misses won't reload the shell"
 
 # Compositor: symlink the repo config (Hyprland's auto-reload follows
 # symlinks, so edits in the repo apply on save) and record where the repo is.

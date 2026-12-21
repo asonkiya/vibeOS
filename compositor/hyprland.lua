@@ -57,8 +57,8 @@ end
 -- appears), then the shell.
 hl.on("hyprland.start", function()
     hl.exec_cmd("dbus-update-activation-environment --systemd --all")
-    hl.exec_cmd(repo .. "/bus/vibeos-bus serve")
-    hl.exec_cmd(qs)
+    -- The bus, the shell and the reload watcher (same script as Super+Ctrl+Shift+R).
+    hl.exec_cmd(repo .. "/compositor/restart-shell.sh")
 end)
 
 -- Colours follow shell/Theme.qml.

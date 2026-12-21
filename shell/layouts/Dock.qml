@@ -64,6 +64,8 @@ Variants {
                                                     entry: DesktopEntries.heuristicLookup(m.appId) }));
       return [...pinned, ...extra, ...mins];
     }
+    onItemsChanged: Health.report("dockItems", items.length)
+    Component.onCompleted: Health.report("dockItems", items.length)
     // Where the pointer is, in icon units (2.5 = middle of the third icon); -1 when away.
     // Each icon's magnification falls off smoothly with its distance from it.
     property real hoverPos: -1
