@@ -19,6 +19,10 @@ sudo pacman -S --needed --noconfirm --overwrite /usr/share/dbus-1/services/org.f
 # pacman pulseaudio is there rather than swapping the sound server.
 sudo pacman -S --needed --noconfirm --assume-installed pulseaudio godot
 omarchy-install-editor-vscode
-omarchy-install-ai-claude
-omarchy-install-service-tailscale
+# omarchy-install-ai-claude goes through pkexec, which needs the VM's own
+# session; plain pacman works over SSH too.
+sudo pacman -S --needed --noconfirm claude-desktop
+# Tailscale without `tailscale up`: joining the tailnet is the owner's login.
+sudo pacman -S --needed --noconfirm tailscale
+sudo systemctl enable --now tailscaled.service
 echo "done: the new apps are in Spotlight (Super+Space)"
