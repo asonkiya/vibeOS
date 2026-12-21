@@ -29,6 +29,9 @@ mkdir -p "$HOME/.config/gtk-4.0"
 backup "$HOME/.config/gtk-4.0/gtk.css"
 ln -sfn "$REPO/compositor/gtk.css" "$HOME/.config/gtk-4.0/gtk.css"
 command -v gsettings >/dev/null && gsettings set org.gnome.desktop.wm.preferences button-layout "close,minimize,maximize:"
+# Omarchy's wallpaper engine (owed) runs as a user service and draws over
+# vibeOS's wallpaper (shell/layouts/Wallpaper.qml).
+systemctl --user disable --now owed.service 2>/dev/null || true
 say "linked GTK 4 style -> $REPO/compositor/gtk.css"
 
 # Browser bridge (native messaging) for Chromium-family browsers.

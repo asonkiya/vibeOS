@@ -47,6 +47,9 @@ Variants {
                                 || (it.entry && key(t.appId) === key(it.entry.startupClass)));
     }
     readonly property var items: {
+      // byId/heuristicLookup don't notify; depending on the list re-runs this
+      // once the scan finishes (at login the dock is built before it does).
+      DesktopEntries.applications.values;
       const pinned = pinnedIds.map(id => ({ id: key(id), desktopId: id, entry: DesktopEntries.byId(id), extra: false, section: "pinned" }))
                                     .filter(it => it.entry);
       const extra = [];
