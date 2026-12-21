@@ -1,0 +1,64 @@
+/* Discord in the shared chat look (bus/mod-runtime.js, CHAT_CSS): its colour
+   variables mapped onto the --vibe-* palette. Discord sets them on nested
+   .theme-* elements, so they go on every element, !important. `vibe do
+   discord.com look` switches back to Discord's own. */
+html.vibeos-chat, html.vibeos-chat * {
+  --app-frame-background: var(--vibe-crust) !important;
+  --background-base-lowest: var(--vibe-crust) !important;
+  --background-base-lower: var(--vibe-mantle) !important;
+  --background-base-low: var(--vibe-mantle) !important;
+  --panel-bg: var(--vibe-mantle) !important;
+  --chat-background: var(--vibe-base) !important;
+  --chat-background-default: var(--vibe-base) !important;
+  --background-surface-high: var(--vibe-surface) !important;
+  --background-surface-higher: var(--vibe-surface) !important;
+  --background-surface-highest: var(--vibe-overlay) !important;
+  --bg-surface-raised: var(--vibe-surface) !important;
+  --modal-background: var(--vibe-mantle) !important;
+  --background-secondary-alt: var(--vibe-mantle) !important;
+  --background-accent: var(--vibe-surface) !important;
+  --channeltextarea-background: var(--vibe-surface) !important;
+  --input-background-default: var(--vibe-surface) !important;
+  --text-default: var(--vibe-text) !important;
+  --text-strong: var(--vibe-text) !important;
+  --text-subtle: var(--vibe-subtext) !important;
+  --text-muted: var(--vibe-muted) !important;
+  --chat-text-muted: var(--vibe-muted) !important;
+  --text-link: var(--vibe-accent) !important;
+  --channel-icon: var(--vibe-muted) !important;
+  --interactive-text-default: var(--vibe-subtext) !important;
+  --interactive-text-hover: var(--vibe-text) !important;
+  --interactive-text-active: var(--vibe-text) !important;
+  --interactive-icon-default: var(--vibe-subtext) !important;
+  --interactive-icon-hover: var(--vibe-text) !important;
+  --interactive-icon-active: var(--vibe-text) !important;
+  --interactive-muted: var(--vibe-overlay) !important;
+  --interactive-background-hover: var(--vibe-hover) !important;
+  --interactive-background-active: var(--vibe-accent-soft) !important;
+  --interactive-background-selected: var(--vibe-accent-soft) !important;
+  --background-mod-subtle: var(--vibe-hover) !important;
+  --background-mod-normal: var(--vibe-accent-soft) !important;
+  --message-background-hover: var(--vibe-hover) !important;
+  --brand-500: var(--vibe-accent) !important;
+  --interactive-accent-background-hover: var(--vibe-accent) !important;
+  --interactive-accent-background-selected: var(--vibe-accent) !important;
+  --border-subtle: var(--vibe-line) !important;
+  --border-normal: var(--vibe-line) !important;
+  --app-frame-border: var(--vibe-line) !important;
+  --chat-border: var(--vibe-line) !important;
+  --message-mentioned-background-default: var(--vibe-accent-soft) !important;
+  --message-mentioned-background-hover: var(--vibe-accent-soft) !important;
+  --message-highlight-background-default: var(--vibe-accent-soft) !important;
+  --message-highlight-background-hover: var(--vibe-accent-soft) !important;
+  --mention-background: var(--vibe-accent-soft) !important;
+  --mention-foreground: var(--vibe-accent) !important;
+  --font-primary: var(--vibe-font) !important;
+  --font-display: var(--vibe-font) !important;
+  --radius-sm: var(--vibe-radius) !important;
+}
+/* The message box: the same rounded field as WhatsApp's. */
+html.vibeos-chat form [class*="channelTextArea"] > [class*="scrollableContainer"] { border-radius: var(--vibe-radius) !important; }
+/* Upsell banners. */
+html.vibeos-chat [class*="notice_"]:has(a[href*="download"], button[class*="download" i]) { display: none !important; }
+/* Messages that mention the owner: an accent bar, not Discord's gold. */
+html.vibeos-chat [class*="mentioned_"]::before { background: var(--vibe-accent) !important; }

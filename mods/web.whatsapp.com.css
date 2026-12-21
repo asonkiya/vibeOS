@@ -1,0 +1,54 @@
+/* WhatsApp in the shared chat look (bus/mod-runtime.js, CHAT_CSS): its colour
+   variables mapped onto the --vibe-* palette. WhatsApp sets them through
+   hundreds of generated theme classes, so they go on every element,
+   !important. `vibe do web.whatsapp.com look` switches back to its own. */
+html.vibeos-chat, html.vibeos-chat * {
+  --WDS-background-wash-plain: var(--vibe-crust) !important;
+  --WDS-background-wash-inset: var(--vibe-crust) !important;
+  --WDS-background-elevated-wash-plain: var(--vibe-mantle) !important;
+  --WDS-background-elevated-wash-inset: var(--vibe-mantle) !important;
+  --WDS-surface-default: var(--vibe-mantle) !important;
+  --WDS-surface-emphasized: var(--vibe-surface) !important;
+  --WDS-surface-elevated-default: var(--vibe-surface) !important;
+  --WDS-surface-elevated-emphasized: var(--vibe-overlay) !important;
+  --WDS-surface-highlight: var(--vibe-hover) !important;
+  --WDS-surface-pressed: var(--vibe-accent-soft) !important;
+  --WDS-systems-chat-background-wallpaper: var(--vibe-base) !important;
+  --WDS-systems-chat-foreground-wallpaper: transparent !important;
+  --WDS-systems-chat-surface-composer: var(--vibe-surface) !important;
+  --WDS-systems-chat-surface-tray: var(--vibe-base) !important;
+  --WDS-systems-bubble-surface-incoming: var(--vibe-in) !important;
+  --WDS-systems-bubble-surface-outgoing: var(--vibe-out) !important;
+  --WDS-systems-bubble-surface-system: var(--vibe-mantle) !important;
+  --WDS-systems-bubble-surface-e2e: var(--vibe-mantle) !important;
+  --WDS-systems-bubble-surface-business: var(--vibe-mantle) !important;
+  --incoming-background: var(--vibe-in) !important;
+  --outgoing-background: var(--vibe-out) !important;
+  --panel-background: var(--vibe-mantle) !important;
+  --panel-background-deep: var(--vibe-crust) !important;
+  --panel-input-background: var(--vibe-surface) !important;
+  --WDS-content-default: var(--vibe-text) !important;
+  --WDS-content-action-default: var(--vibe-text) !important;
+  --WDS-content-deemphasized: var(--vibe-subtext) !important;
+  --WDS-content-disabled: var(--vibe-overlay) !important;
+  --WDS-content-read: var(--vibe-accent) !important;
+  --primary: var(--vibe-text) !important;
+  --primary-strong: var(--vibe-text) !important;
+  --primary-stronger: var(--vibe-text) !important;
+  --primary-muted: var(--vibe-muted) !important;
+  --secondary: var(--vibe-subtext) !important;
+  --secondary-lighter: var(--vibe-subtext) !important;
+  --secondary-stronger: var(--vibe-subtext) !important;
+  --WDS-accent: var(--vibe-accent) !important;
+  --WDS-accent-deemphasized: var(--vibe-accent-soft) !important;
+  --WDS-accent-emphasized: var(--vibe-accent) !important;
+  --WDS-content-action-emphasized: var(--vibe-accent) !important;
+  --WDS-content-external-link: var(--vibe-accent) !important;
+  --WDS-content-on-accent: var(--vibe-on-accent) !important;
+  --chat-bubble-border-radius: var(--vibe-radius) !important;
+}
+html.vibeos-chat body, html.vibeos-chat body *:not(code, pre, code *, pre *) { font-family: var(--vibe-font) !important; }
+/* The doodle wallpaper behind the chat. */
+html.vibeos-chat [data-asset-chat-background-dark], html.vibeos-chat #main [style*="background-image"]:not(img) { opacity: 0 !important; }
+/* The icon rail down the left, in the darkest shade like Discord's server rail. */
+html.vibeos-chat header[data-testid="chatlist-header"] { background-color: var(--vibe-crust) !important; }

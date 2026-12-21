@@ -270,6 +270,11 @@
         "code": "d",
         "label": "Draft a reply",
         "menu": false
+      },
+      "look": {
+        "key": "Y",
+        "code": "y",
+        "label": "Chat look"
       }
     }
   }

@@ -145,7 +145,21 @@
   //   chats     the conversation list rows; name, unread inside a row
   //   chat      the open conversation's name; composer  the message box
   //   when      is this page a conversation app? (default: always)
-  function chatAdapter(o) {
+  //   look      false: leave the app's own look (the shared one is below)
+  // The shared chat look: one palette for every chat app, the shell's own
+  // (shell/Theme.qml: keep the two in step). Each app's mods/<host>.css maps
+  // its colour variables onto these, under html.vibeos-chat, so `look` (or
+  // look: false) turns it off and the app's own look comes back.
+  const CHAT_CSS = `
+    html.vibeos-chat {
+      --vibe-crust: #11111b; --vibe-mantle: #181825; --vibe-base: #1e1e2e;
+      --vibe-surface: #313244; --vibe-overlay: #45475a; --vibe-hover: rgba(205, 214, 244, .06);
+      --vibe-text: #cdd6f4; --vibe-subtext: #a6adc8; --vibe-muted: #7f849c;
+      --vibe-accent: #89b4fa; --vibe-accent-soft: rgba(137, 180, 250, .16); --vibe-on-accent: #11111b;
+      --vibe-in: #313244; --vibe-out: #2b3b5c; --vibe-line: rgba(205, 214, 244, .08);
+      --vibe-radius: 10px; --vibe-font: "Adwaita Sans", Inter, system-ui, sans-serif;
+    }`;
+  function chatAdapter(o, onCleanup) {
     const all = sel => typeof sel === "function" ? [...sel()] : [...document.querySelectorAll(sel)];
     const inside = (el, opt, fallback) => {
       if (typeof opt === "function") return opt(el);
@@ -176,6 +190,20 @@
       }, 0);
       return name(r);
     }
+    const styled = () => o.look !== false && localStorage.getItem("vibeos-chat-look") !== "off";
+    const css = document.createElement("style");
+    css.textContent = CHAT_CSS;
+    const restyle = () => {
+      document.documentElement.classList.toggle("vibeos-chat", styled());
+      if (!css.isConnected) (document.head || document.documentElement).appendChild(css);
+    };
+    restyle();
+    // Apps that own <html>'s classes (Discord) wipe ours: put it back.
+    const keep = new MutationObserver(() => {
+      if (styled() !== document.documentElement.classList.contains("vibeos-chat")) restyle();
+    });
+    keep.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    onCleanup(() => { keep.disconnect(); document.documentElement.classList.remove("vibeos-chat"); css.remove(); });
     return {
       kind: "chat",
       active: o.when,
@@ -207,6 +235,12 @@
           const r = rows().find(unread);
           if (!r) throw new Error("nothing unread");
           return openRow(r);
+        },
+        // The shared chat look or the app's own.
+        look() {
+          localStorage.setItem("vibeos-chat-look", styled() ? "off" : "on");
+          restyle();
+          return styled() ? "vibeOS look" : "app's own look";
         },
         compose() { const c = composer(); if (!c) throw new Error("no message box here"); c.focus(); },
         // Put text in the message box after what's there. It is not sent.
