@@ -1,7 +1,7 @@
 #!/bin/sh
 # Wire this repo into a Linux session (the VM). Untested until the VM exists.
 #   ./install.sh            check versions, link configs (backs up what it replaces)
-#   EXTENSION_ID=abc... ./install.sh   also allow that browser extension on the bus
+#   EXTENSION_ID=abc... ./install.sh   allow another browser extension on the bus (default: browser/extension)
 # Undo: restore the *.pre-vibeos files it reports, or roll back the VM snapshot.
 set -e
 REPO=$(cd "$(dirname "$0")" && pwd)
@@ -35,7 +35,10 @@ command -v gsettings >/dev/null && gsettings set org.gnome.desktop.wm.preference
 systemctl --user disable --now owed.service 2>/dev/null || true
 say "linked GTK 4 style -> $REPO/compositor/gtk.css"
 
-# Browser bridge (native messaging) for Chromium-family browsers.
+# Browser bridge (native messaging) for Chromium-family browsers. The vibeOS
+# extension (browser/extension) has a fixed ID (the key in its manifest);
+# EXTENSION_ID allows another one instead.
+EXTENSION_ID=${EXTENSION_ID:-ifmglamlhbcdjjcciaonapoamcdbbkeh}
 if [ -n "$EXTENSION_ID" ]; then
   for d in google-chrome chromium BraveSoftware/Brave-Browser; do
     [ -d "$HOME/.config/$d" ] || continue
