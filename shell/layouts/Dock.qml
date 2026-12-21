@@ -126,8 +126,8 @@ Variants {
       width: row.width + 2 * Theme.dockPad
       height: Theme.dockIcon + 2 * Theme.dockPad
       radius: Theme.dockIcon / 2.2
-      color: Qt.alpha(Theme.base, 0.50)
-      border { color: Qt.alpha(Theme.text, 0.16); width: 1 }
+      // The icons stand on the wallpaper's timber deck: no pill behind them.
+      color: "transparent"
 
       Row {
         id: row

@@ -123,11 +123,11 @@ hl.animation({ leaf = "fade",       enabled = true, speed = 3.03, bezier = "almo
 hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "easeOutQuint", style = "slide" })
 
 if desktop then
-    -- Every window floats, centred where it opens, and fits on the screen
-    -- with its title bar below the menu bar (web apps ask for 980 px on a
-    -- 1000 px screen, which put their tops off it).
+    -- Every window floats, centred where it opens, with sky left around it
+    -- (web apps ask for nearly the whole screen, which once put their title
+    -- bars off its top); Super+Ctrl+F fills the screen when that's wanted.
     hl.window_rule({ name = "vibeos-float", match = { class = ".*" }, float = true, center = true,
-                     max_size = "monitor_w*0.96 monitor_h*0.86" })
+                     max_size = "monitor_w*0.62 monitor_h*0.74" })
 end
 
 -- Title bars with macOS-style buttons, from the hyprbars plugin once
