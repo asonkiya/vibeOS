@@ -11,7 +11,11 @@ set -e
 # Ghostty (GTK: draws its own title bar, so it gets traffic lights), VS Code, Claude, VLC, OBS, calibre, Stellarium, Godot,
 # qutebrowser, R; Photoshop/Illustrator/iMovie -> GIMP, Inkscape, Kdenlive;
 # Tailscale.
-sudo pacman -S --needed --noconfirm nautilus ghostty vlc obs-studio calibre stellarium godot qutebrowser r gimp inkscape kdenlive
+sudo pacman -S --needed --noconfirm nautilus ghostty vlc obs-studio calibre stellarium qutebrowser r gimp inkscape kdenlive
+# Godot's ARM package depends on pulseaudio, which conflicts with the
+# pipewire-pulse already installed (it serves the same libpulse API). Tell
+# pacman pulseaudio is there rather than swapping the sound server.
+sudo pacman -S --needed --noconfirm --assume-installed pulseaudio godot
 omarchy-install-editor-vscode
 omarchy-install-ai-claude
 omarchy-install-service-tailscale
