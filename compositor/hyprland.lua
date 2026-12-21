@@ -65,15 +65,21 @@ hl.on("hyprland.start", function()
     hl.exec_cmd(repo .. "/compositor/restart-shell.sh")
 end)
 
--- Colours follow shell/Theme.qml.
+-- Colours: the palette (shell/tokens.json, through design/apply), day or
+-- night as the shell last wrote to ~/.cache/vibeos/appearance (it reloads
+-- this config when that changes).
+local okp, palette = pcall(dofile, repo .. "/compositor/palette.lua")
+if not okp or type(palette) ~= "table" then palette = {} end
+local look = palette[(read(home .. "/.cache/vibeos/appearance") or "night"):gsub("%s", "")] or palette.night
+             or { bar = "rgba(10173af5)", text = "rgba(f3ead9cc)", border = "rgba(e0a76599)", border_inactive = "rgba(f3ead91f)" }
 hl.config({
     general = {
         gaps_in = 5,
         gaps_out = 10,
         border_size = desktop and 1 or 2,
         col = {
-            active_border = desktop and "rgba(cdd6f433)" or "rgba(89b4faee)",
-            inactive_border = desktop and "rgba(cdd6f41a)" or "rgba(45475aaa)",
+            active_border = look.border,           -- the window in front: an oak ring
+            inactive_border = look.border_inactive,
         },
         layout = "dwindle",
         resize_on_border = true,         -- drag a window's edge to resize it
@@ -146,9 +152,9 @@ if desktop and io.open(bars) then
         if not hl.plugin.hyprbars then return end
         hl.config({ plugin = { hyprbars = {
             bar_height = 24,
-            bar_color = "rgba(1e1e2ef0)",
-            ["col.text"] = "rgba(cdd6f4cc)",
-            bar_text_font = "Adwaita Sans",
+            bar_color = look.bar,
+            ["col.text"] = look.text,
+            bar_text_font = palette.font or "Adwaita Sans",
             bar_text_size = 10,
             bar_buttons_alignment = "left",
             bar_padding = 14,

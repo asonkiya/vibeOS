@@ -17,8 +17,13 @@ Singleton {
   readonly property var palette: (day ? tokens.day : tokens.night) || ({})
   onDayChanged: scheme()
   Component.onCompleted: scheme()
+  // The system colour scheme (GTK apps, Chrome, web pages follow it), and
+  // the compositor's borders and title bars: hyprland.lua reads the mode from
+  // a file and is reloaded only when it changed (not on every shell reload).
   function scheme(): void {
     Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", day ? "prefer-light" : "prefer-dark"]);
+    Quickshell.execDetached(["sh", "-c", 'f="${XDG_CACHE_HOME:-$HOME/.cache}/vibeos/appearance"; [ "$(cat "$f" 2>/dev/null)" = "$1" ] && exit; mkdir -p "$(dirname "$f")"; echo "$1" > "$f"; hyprctl dispatch "hl.dsp.reload_config()"',
+                             "sh", day ? "day" : "night"]);
   }
   IpcHandler {
     target: "appearance"

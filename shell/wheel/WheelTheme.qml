@@ -1,6 +1,7 @@
 pragma Singleton
 import Quickshell
 import QtQuick
+import qs
 
 // Every number the wheel is drawn from, after karabiner-config's hud/Theme.swift.
 // Geometry is a fraction of R, the outer radius; times are milliseconds.
@@ -17,13 +18,13 @@ Singleton {
   // Colour
   readonly property color ink: Qt.rgba(0.11, 0.11, 0.13, 1)
   readonly property real fillAlpha: 0.84
-  readonly property color accent: "#f5b26b"
+  readonly property color accent: Theme.accent      // the palette's oak
   readonly property real vignetteCenter: 0.40
   readonly property real vignetteAtR: 0.28
   readonly property real vignetteEnd: 2.1
 
   // Type
-  readonly property string font: "DejaVu Sans"
+  readonly property string font: Theme.uiFont
   readonly property int keyPt: 24
   readonly property int keyPtWithIcon: 22
   readonly property real keyAlpha: 0.90

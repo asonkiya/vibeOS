@@ -26,6 +26,13 @@ html.vibeos-chat, html.vibeos-chat * {
   --chat-text-muted: var(--vibe-muted) !important;
   --text-link: var(--vibe-link) !important;
   --channel-icon: var(--vibe-muted) !important;
+  --channels-default: var(--vibe-subtext) !important;
+  --icon-default: var(--vibe-text) !important;
+  --icon-strong: var(--vibe-text) !important;
+  --icon-subtle: var(--vibe-subtext) !important;
+  --icon-muted: var(--vibe-muted) !important;
+  --icon-link: var(--vibe-link) !important;
+  --text-brand: var(--vibe-link) !important;
   --interactive-text-default: var(--vibe-subtext) !important;
   --interactive-text-hover: var(--vibe-text) !important;
   --interactive-text-active: var(--vibe-text) !important;
