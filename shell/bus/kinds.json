@@ -47,6 +47,11 @@
         "key": "C",
         "code": "c",
         "label": "Captions"
+      },
+      "theater": {
+        "key": "T",
+        "code": "t",
+        "label": "Theater mode"
       }
     }
   },

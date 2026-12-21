@@ -15,6 +15,12 @@ vibeos.adapter({
       b.click();
     },
     captions() { document.querySelector(".ytp-subtitles-button")?.click(); },
+    theater() {
+      const b = document.querySelector(".ytp-size-button");
+      if (!b) throw new Error("no theater button on this page");
+      b.click();
+      return document.querySelector("ytd-watch-flexy")?.hasAttribute("theater") ? "theater" : "default";
+    },
   },
   record() {
     const v = video();

@@ -1,0 +1,16 @@
+/* No comments, no Shorts. */
+ytd-comments#comments,
+ytd-comments,
+ytd-reel-shelf-renderer,
+ytd-rich-shelf-renderer[is-shorts],
+ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+ytd-reel-shelf-renderer,
+grid-shelf-view-model:has(ytm-shorts-lockup-view-model),
+ytd-item-section-renderer:has(ytd-reel-shelf-renderer),
+yt-horizontal-list-renderer:has(ytm-shorts-lockup-view-model),
+ytd-guide-entry-renderer:has(a[title="Shorts"]),
+ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+ytd-video-renderer:has(a[href^="/shorts/"]),
+ytd-rich-item-renderer:has(a[href^="/shorts/"]) {
+  display: none !important;
+}
