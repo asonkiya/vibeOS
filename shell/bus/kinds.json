@@ -52,6 +52,26 @@
         "key": "T",
         "code": "t",
         "label": "Theater mode"
+      },
+      "chapterNext": {
+        "key": "J",
+        "code": "j",
+        "label": "Next chapter"
+      },
+      "chapterPrev": {
+        "key": "K",
+        "code": "k",
+        "label": "Previous chapter"
+      },
+      "speed": {
+        "key": "S",
+        "code": "s",
+        "label": "Speed"
+      },
+      "transcript": {
+        "key": "R",
+        "code": "r",
+        "label": "Transcript (for vibe)"
       }
     }
   },

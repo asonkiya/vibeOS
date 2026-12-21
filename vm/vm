@@ -77,7 +77,7 @@ case "$cmd" in
   ipc) sh_ "qs -p ~/vibeOS/shell ipc call $(printf '%q ' "$@")" ;;
   sh) sh_ "$*" ;;
   push)
-    rsync -a shell compositor agent "$HOST:vibeOS/"
+    rsync -a shell compositor agent mods bus bin apps browser "$HOST:vibeOS/"
     sh_ "qs -p ~/vibeOS/shell ipc call dev reload" >/dev/null 2>&1 || true ;;
   sync)
     b=$(mktemp -d)/vibeOS.bundle
