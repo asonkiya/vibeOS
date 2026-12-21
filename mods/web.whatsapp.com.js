@@ -4,8 +4,14 @@
 // `vibe eval web.whatsapp.com '...'`.
 const pre = m => m.querySelector("[data-pre-plain-text]")?.getAttribute("data-pre-plain-text") || "";
 vibeos.chat({
-  messages: '#main .message-in, #main .message-out',
-  author: m => pre(m).replace(/^\[[^\]]*\]\s*/, "").replace(/:\s*$/, "") || (m.classList.contains("message-out") ? "me" : ""),
+  // One row per message. Nothing marks the owner's own messages (they carry
+  // their name like anyone's), but they sit on the right: "me".
+  messages: '#main [role="row"]',
+  author: m => {
+    const b = m.querySelector(".copyable-text")?.getBoundingClientRect(), r = m.getBoundingClientRect();
+    if (b && b.width && b.left - r.left > r.right - b.right) return "me";
+    return pre(m).replace(/^\[[^\]]*\]\s*/, "").replace(/:\s*$/, "");
+  },
   text: m => [...m.querySelectorAll("span.selectable-text")].map(s => s.innerText).join(" "),
   time: m => pre(m).match(/^\[([^,\]]+)/)?.[1] || "",
   chats: '#pane-side [role="listitem"], #pane-side [role="row"]',

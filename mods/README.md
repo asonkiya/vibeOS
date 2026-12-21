@@ -26,8 +26,8 @@ chat, composer, when })` makes the page a "chat" surface: `read` (the open
 conversation as "[time] author: text"), `chats`, `open {name}`, `nextUnread`,
 `compose`, `draft {text}`. Nothing sends: `draft` fills the message box and the
 owner presses Enter (automated sending is what gets accounts flagged; keep it that
-way in new mods). Done: discord.com, app.slack.com, web.whatsapp.com
-(selectors not yet checked against signed-in pages).
+way in new mods). Done: discord.com, web.whatsapp.com (checked signed in), app.slack.com (not yet
+checked).
 
 `bin/vibe eval web:<host> 'JS'` is the quickest way to look at a page before
 writing its mod.

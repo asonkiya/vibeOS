@@ -163,11 +163,16 @@
     const name = r => clean(inside(r, o.name, r => r.innerText.split("\n")[0]));
     const unread = r => { const u = typeof o.unread === "function" ? o.unread(r) : (o.unread ? r.querySelector(o.unread) : null); return !!u; };
     const composer = () => pick(o.composer, () => document.querySelector("[contenteditable=true][role=textbox], footer textarea, textarea"));
+    // A click as the mouse makes it, on what is drawn at the row's centre
+    // (WhatsApp ignores a bare click on the row), after answering, like the
+    // reader: the click can swap the whole view.
     function openRow(r) {
-      const target = r.matches("a, button, [role=button], [tabindex]") ? r : r.querySelector("a, [role=button], [tabindex]") || r;
-      // After answering, like the reader: the click can swap the whole view.
+      r.scrollIntoView({ block: "nearest" });
       setTimeout(() => {
-        for (const t of ["mousedown", "mouseup", "click"]) target.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }));
+        const b = r.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+        const el = document.elementFromPoint(x, y) || r, o = { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0 };
+        for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+          el.dispatchEvent(t.startsWith("pointer") ? new PointerEvent(t, { ...o, pointerType: "mouse", isPrimary: true }) : new MouseEvent(t, o));
       }, 0);
       return name(r);
     }
@@ -215,11 +220,16 @@
             set.call(c, c.value ? c.value + " " + s : s);
             c.dispatchEvent(new Event("input", { bubbles: true }));
           } else {
-            // Rich editors (Discord, Slack, WhatsApp) take typed input, not
-            // DOM edits; a newline could mean Enter (send), so none go in.
+            // Rich editors (Discord, Slack, WhatsApp) keep their own model of
+            // the text: give them what typing gives (beforeinput), which they
+            // take and cancel; insertText only if none did (Discord's ignores
+            // insertText: the box shows it, the editor doesn't have it). A
+            // newline could mean Enter (send), so none go in.
             const r = document.createRange(); r.selectNodeContents(c); r.collapse(false);
             const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
-            document.execCommand("insertText", false, s.replace(/\s*\n\s*/g, " "));
+            const t = s.replace(/\s*\n\s*/g, " ");
+            const e = new InputEvent("beforeinput", { inputType: "insertText", data: t, bubbles: true, cancelable: true });
+            if (c.dispatchEvent(e)) document.execCommand("insertText", false, t);
           }
           return "drafted, not sent";
         },

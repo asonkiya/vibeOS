@@ -7,10 +7,14 @@ vibeos.chat({
   messages: 'li[id^="chat-messages-"]',
   author: '[id^="message-username-"]',
   text: '[id^="message-content-"]',
-  // The channel list of the open server, or the DM list.
-  chats: 'a[data-list-item-id^="channels___"], a[data-list-item-id^="private-channels-"]',
-  name: r => (r.getAttribute("aria-label") || r.innerText).replace(/\s*\(.*$/, "").replace(/,.*$/, "").trim(),
-  unread: r => /unread|mention/i.test(r.getAttribute("aria-label") || ""),
+  // The open server's channels, or the DMs (by link: Friends, Nitro, Shop and
+  // Quests sit in the same list).
+  chats: 'a[data-list-item-id^="channels___"], a[data-list-item-id^="private-channels-"][href^="/channels/@me/"]',
+  // DM rows have no label; their name element leaves out the status line.
+  name: r => r.querySelector('[class*="name_"]')?.innerText.split("\n")[0]
+          || (r.getAttribute("aria-label") || r.innerText).replace(/^unread,\s*/i, "").replace(/\s*\(.*$/, "").replace(/,.*$/, "").trim(),
+  unread: r => /unread|mention/i.test(r.getAttribute("aria-label") || "") || r.matches('[class*="modeUnread"]')
+            || !!r.querySelector('[class*="numberBadge"]'),
   chat: () => (document.querySelector('section[aria-label*="hannel header"] h1, [class*="titleWrapper"] h1') || {}).textContent
           || document.title.replace(/^Discord \| /, ""),
   composer: '[role="textbox"][data-slate-editor="true"]',
