@@ -21,7 +21,8 @@
       "text": {
         "key": "X",
         "code": "x",
-        "label": "Chapter text (for vibe)"
+        "label": "Chapter text (for vibe)",
+        "menu": false
       },
       "look": {
         "key": "Y",
@@ -86,7 +87,8 @@
       "transcript": {
         "key": "R",
         "code": "r",
-        "label": "Transcript (for vibe)"
+        "label": "Transcript (for vibe)",
+        "menu": false
       }
     }
   },
@@ -117,6 +119,47 @@
         "key": "P",
         "code": "p",
         "label": "Command palette"
+      }
+    }
+  },
+  "native": {
+    "title": "App",
+    "actions": {
+      "tree": {
+        "key": "T",
+        "code": "t",
+        "label": "Controls (for vibe)",
+        "menu": false
+      },
+      "text": {
+        "key": "X",
+        "code": "x",
+        "label": "Text (for vibe)",
+        "menu": false
+      },
+      "click": {
+        "key": "C",
+        "code": "c",
+        "label": "Click",
+        "menu": false
+      },
+      "type": {
+        "key": "Y",
+        "code": "y",
+        "label": "Type",
+        "menu": false
+      },
+      "focus": {
+        "key": "F",
+        "code": "f",
+        "label": "Focus",
+        "menu": false
+      },
+      "key": {
+        "key": "K",
+        "code": "k",
+        "label": "Send keys",
+        "menu": false
       }
     }
   }

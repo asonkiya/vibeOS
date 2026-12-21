@@ -73,7 +73,7 @@ Singleton {
     // Keys from kinds.json; otherwise the first letter of the name not yet
     // taken (explorer E, extensions X), then digits.
     const used = new Set(), items = [];
-    for (const a of f.actions) {
+    for (const a of Kinds.shown(f.kind, f.actions)) {
       const k = Kinds.action(f.kind, a), known = ((Kinds.table[f.kind] || {}).actions || {})[a];
       let code = known ? k.code : [...a.toLowerCase()].find(c => /[a-z]/.test(c) && !used.has(c))
                               || "123456789".split("").find(c => !used.has(c));

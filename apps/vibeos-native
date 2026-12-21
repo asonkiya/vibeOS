@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Native apps (GTK, Qt, LibreOffice...) on the vibeOS bus, through AT-SPI.
+
+Every window of an app on the accessibility bus becomes a bus surface: id
+"native-<pid>-<n>", surface "app:<window class>" (the same id the compositor
+and the dock use), kind "native", record {title, app, toolkit, focused}. Its
+actions work on any app, by reading and acting on the accessibility tree:
+
+  tree  {depth, max}        the window's visible controls, one per line:
+                            role "name" [states] (what `click` and `type` find)
+  text  {}                  the visible text, in reading order
+  click {name, role, n}     do the default action (press, activate, toggle) of
+                            the n-th control whose name matches (exact, then
+                            contains, case-insensitive), optionally of a role
+  type  {text, name, role}  put text into an editable field (the named one, the
+                            focused one, or the only one); GTK 4 fields need real
+                            keys, so their window comes to the front
+  focus {name, role, n}     move keyboard focus there
+  key   {keys}              a shortcut to the window ("ctrl+l", "Escape")
+
+So `vibe do org.gnome.Nautilus tree` then `vibe do org.gnome.Nautilus click
+'{"name":"Downloads"}'`. Chromium and Electron windows are skipped: the
+extension and apps/vibeos-electron cover them better. Started with the bus by
+compositor/restart-shell.sh.
+"""
+import json, os, selectors, socket, subprocess, sys, time, warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+import gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi
+
+SKIP_TOOLKITS = {"chromium"}
+SKIP_APPS = {"xdg-desktop-portal-gtk"}
+PRIMARY = {"click", "press", "activate", "toggle", "jump", "open", "select"}
+QUIET = {"panel", "grouping", "filler", "scroll pane", "section", "layered pane", "viewport", "split pane", "redundant object", "unknown"}
+POLL = 1.0
+
+def sock_path():
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return os.path.join(base, "vibeos", "bus.sock")
+
+def classes_by_pid():
+    """pid -> window class, from the compositor (the id the shell uses)."""
+    try:
+        out = subprocess.run(["hyprctl", "-j", "clients"], capture_output=True, text=True, timeout=2).stdout
+        return {c["pid"]: c["class"] for c in json.loads(out or "[]")}
+    except Exception:
+        return {}
+
+def children(a):
+    try: n = a.get_child_count()
+    except Exception: return []
+    if n > 500:
+        # A spreadsheet has millions of cells, in row order: walk the table
+        # by row and column instead, from the top-left corner.
+        try:
+            t = a.get_table_iface()
+            if t:
+                rows, cols = min(t.get_n_rows(), 60), min(t.get_n_columns(), 26)
+                return [c for c in (t.get_accessible_at(r, k) for r in range(rows) for k in range(cols)) if c]
+        except Exception:
+            pass
+    out = []
+    for i in range(min(n, 500)):
+        try:
+            c = a.get_child_at_index(i)
+            if c: out.append(c)
+        except Exception:
+            pass
+    return out
+
+def states(a):
+    try: s = a.get_state_set()
+    except Exception: return set()
+    names = {Atspi.StateType.FOCUSED: "focused", Atspi.StateType.CHECKED: "checked",
+             Atspi.StateType.SELECTED: "selected", Atspi.StateType.EXPANDED: "expanded",
+             Atspi.StateType.ACTIVE: "active", Atspi.StateType.SHOWING: "showing",
+             Atspi.StateType.EDITABLE: "editable", Atspi.StateType.SENSITIVE: "sensitive",
+             Atspi.StateType.ENABLED: "enabled"}
+    return {v for k, v in names.items() if s.contains(k)}
+
+def name_of(a):
+    try: return (a.get_name() or "").strip()
+    except Exception: return ""
+
+def role_of(a):
+    try: return a.get_role_name() or ""
+    except Exception: return ""
+
+def text_of(a):
+    # Atspi.Text's functions by name: on an Accessible, get_text() is a
+    # different method (it returns the interface).
+    try:
+        if a.get_text_iface():
+            return (Atspi.Text.get_text(a, 0, min(Atspi.Text.get_character_count(a), 4000)) or "").strip()
+    except Exception:
+        pass
+    return ""
+
+def walk(a, depth, out, limit, d=0):
+    """Visible descendants as (depth, accessible), skipping hidden subtrees."""
+    for c in children(a):
+        if len(out) >= limit: return
+        st = states(c)
+        if "showing" not in st: continue
+        out.append((d, c))
+        if d + 1 < depth: walk(c, depth, out, limit, d + 1)
+
+def label(a):
+    st = states(a) - {"showing", "sensitive", "enabled"}
+    if not states(a) & {"sensitive", "enabled"}: st.add("disabled")
+    n, t = name_of(a), text_of(a)
+    v = f' = "{t[:60]}"' if t and n and t != n else ""
+    return f'{role_of(a)} "{n or t[:60]}"{v}' + (f" [{', '.join(sorted(st))}]" if st else "")
+
+def find(win, name=None, role=None, n=0, want=None):
+    found = []
+    walk(win, 30, found, 3000)
+    cands = [c for _, c in found if (not role or role_of(c) == role) and (not want or want(c))]
+    if name:
+        low = name.lower()
+        exact = [c for c in cands if name_of(c).lower() == low]
+        cands = exact or [c for c in cands if low in (name_of(c) or text_of(c)).lower()]
+    if len(cands) <= n:
+        raise ValueError(f"nothing matches name={name!r} role={role!r}")
+    return cands[n]
+
+class Window:
+    def __init__(self, pid, idx, app, win, cls, toolkit):
+        self.pid, self.app, self.win, self.cls, self.toolkit = pid, app, win, cls, toolkit
+        self.id = f"native-{pid}-{idx}"
+        self.sent = {}
+
+    def record(self):
+        focused = None
+        found = []
+        walk(self.win, 30, found, 1500)
+        for _, c in found:
+            if "focused" in states(c): focused = label(c); break
+        return {"title": name_of(self.win), "app": name_of(self.app), "toolkit": self.toolkit,
+                "focused": focused}
+
+    # --- actions ---------------------------------------------------------
+    def tree(self, depth=40, max=300):
+        # Layout containers with no name say nothing: leave them out and
+        # don't indent for them.
+        lines = []
+        def go(a, d, level):
+            for c in children(a):
+                if len(lines) >= int(max): return
+                if "showing" not in states(c): continue
+                quiet = role_of(c) in QUIET and not name_of(c) and not text_of(c)
+                if not quiet: lines.append("  " * level + label(c))
+                if d + 1 < int(depth): go(c, d + 1, level + (0 if quiet else 1))
+        go(self.win, 0, 0)
+        return "\n".join(lines)
+
+    def text(self):
+        parts = []
+        def go(a, d):
+            for c in children(a):
+                if len(parts) > 2000 or "showing" not in states(c): continue
+                t = text_of(c)
+                if not t and role_of(c) not in QUIET and not children(c): t = name_of(c)
+                if not t and role_of(c) in ("table cell", "list item", "heading", "link", "menu item"): t = name_of(c)
+                if t and (not parts or parts[-1] != t): parts.append(t)
+                if d < 40 and not text_of(c): go(c, d + 1)
+        go(self.win, 0)
+        return "\n".join(parts)
+
+    def click(self, name=None, role=None, n=0):
+        # A control's own press/activate/toggle when it has one; GTK 4 rows
+        # and icons have none, so those get focus and a Return key instead.
+        def primary(c):
+            try:
+                a = c.get_action_iface()
+                return bool(a) and (a.get_action_name(0) or "").split(".")[-1] in PRIMARY
+            except Exception:
+                return False
+        try:
+            c = find(self.win, name, role, int(n), primary)
+        except ValueError:
+            c = find(self.win, name, role, int(n))
+            for step in (lambda: c.get_parent().get_selection_iface().select_child(c.get_index_in_parent()),
+                         lambda: c.get_component_iface().grab_focus()):
+                try: step()
+                except Exception: pass
+            self.key("Return")
+            return f"focus + Return: {label(c)}"
+        act = c.get_action_iface()
+        what = act.get_action_name(0)
+        act.do_action(0)
+        return f"{what}: {label(c)}"
+
+    def key(self, keys="Return"):
+        """A shortcut to this window, e.g. "ctrl+l", "Escape", "super+shift+s"."""
+        *mods, k = keys.split("+")
+        lua = 'hl.dsp.send_shortcut({ mods = "%s", key = "%s", window = "pid:%d" })' % (" ".join(m.upper() for m in mods), k, self.pid)
+        r = subprocess.run(["hyprctl", "dispatch", lua], capture_output=True, text=True, timeout=2)
+        if r.stdout.strip() == "ok": return keys
+        # After wtype has typed, send_shortcut can't find keys (it uses
+        # wtype's keymap) until a real key is pressed: focus and use wtype.
+        subprocess.run(["hyprctl", "dispatch", 'hl.dsp.focus({ window = "pid:%d" })' % self.pid], capture_output=True, timeout=2)
+        time.sleep(0.1)
+        w = {"super": "logo", "cmd": "logo", "control": "ctrl"}
+        ms = [w.get(m.lower(), m.lower()) for m in mods]
+        subprocess.run(["wtype", *sum((["-M", m] for m in ms), []), "-k", k, *sum((["-m", m] for m in ms), [])], timeout=5)
+        return keys + " (window brought to front)"
+
+    def type(self, text="", name=None, role=None):
+        text = str(text)
+        def editable(c): return "editable" in states(c)
+        if name or role:
+            c = find(self.win, name, role, 0, editable)
+        else:
+            found = []
+            walk(self.win, 30, found, 3000)
+            fields = [x for _, x in found if editable(x)]
+            c = next((x for x in fields if "focused" in states(x)), None) or (fields[0] if len(fields) == 1 else None)
+            if not c: raise ValueError("which field? pass name: " + "; ".join(label(x) for x in fields[:8]) if fields else "no editable field")
+        e = c.get_editable_text_iface()
+        if e and e.set_text_contents(text):
+            return label(c)
+        # GTK 4 fields don't take text over AT-SPI: bring the window up, focus
+        # the field, select what's there and type over it with real keys.
+        subprocess.run(["hyprctl", "dispatch", 'hl.dsp.focus({ window = "pid:%d" })' % self.pid], capture_output=True, timeout=2)
+        try: c.get_component_iface().grab_focus()
+        except Exception: pass
+        time.sleep(0.15)
+        subprocess.run(["wtype", "-M", "ctrl", "a", "-m", "ctrl"], timeout=5)
+        subprocess.run(["wtype", "--", text], timeout=10)
+        return f"typed into {label(c)} (window brought to front)"
+
+    def focus(self, name=None, role=None, n=0):
+        c = find(self.win, name, role, int(n))
+        comp = c.get_component_iface()
+        if not comp or not comp.grab_focus(): raise ValueError(f"can't focus {label(c)}")
+        return label(c)
+
+    ACTIONS = ["tree", "text", "click", "type", "focus", "key"]
+
+class Daemon:
+    def __init__(self):
+        self.windows = {}      # id -> Window
+        self.sock = None
+        self.buf = b""
+
+    def send(self, msg):
+        if not self.sock: return
+        try: self.sock.sendall((json.dumps(dict(msg, v=0)) + "\n").encode())
+        except OSError: self.sock = None
+
+    def connect(self):
+        try:
+            s = socket.socket(socket.AF_UNIX); s.connect(sock_path()); s.setblocking(False)
+            self.sock = s
+            for w in self.windows.values(): w.sent = {}
+        except OSError:
+            self.sock = None
+
+    def scan(self):
+        cls = classes_by_pid()
+        seen = {}
+        desk = Atspi.get_desktop(0)
+        for app in children(desk):
+            name = name_of(app)
+            if name in SKIP_APPS: continue
+            try:
+                pid, tk = app.get_process_id(), (app.get_toolkit_name() or "").lower()
+            except Exception:
+                continue
+            if tk in SKIP_TOOLKITS or pid not in cls: continue   # no window on screen
+            frames = [w for w in children(app) if role_of(w) in ("frame", "window", "dialog") and "showing" in states(w)]
+            for i, w in enumerate(frames):
+                wid = f"native-{pid}-{i}"
+                old = self.windows.get(wid)
+                seen[wid] = old if old and old.win == w else Window(pid, i, app, w, cls[pid], tk)
+        for wid in set(self.windows) - set(seen):
+            self.send({"type": "gone", "id": wid})
+        self.windows = seen
+        for w in seen.values():
+            try: rec = w.record()
+            except Exception: continue
+            ann = {"type": "announce", "surface": "app:" + w.cls, "kind": "native", "id": w.id,
+                   "actions": Window.ACTIONS, "focused": "active" in states(w.win)}
+            r = {"type": "record", "id": w.id, "kind": "native", "record": rec}
+            for k, m in (("announce", ann), ("record", r)):
+                s = json.dumps(m, sort_keys=True)
+                if w.sent.get(k) != s:
+                    w.sent[k] = s; self.send(m)
+
+    def target(self, ref):
+        if ref in self.windows: return self.windows[ref]
+        mine = [w for w in self.windows.values() if "app:" + w.cls == ref]
+        return next((w for w in mine if "active" in states(w.win)), mine[0] if mine else None)
+
+    def handle(self, m):
+        if m.get("type") != "invoke" or not isinstance(m.get("id"), str): return
+        w = self.target(m["id"])
+        if not w: return               # someone else's surface
+        action, args = m.get("action"), m.get("args") or {}
+        reply = {"type": "result", "id": w.id, "action": action, "req": m.get("req")}
+        try:
+            if action not in Window.ACTIONS: raise ValueError(f'no action "{action}"')
+            reply.update(ok=True, value=getattr(w, action)(**args))
+        except Exception as e:
+            reply.update(ok=False, error=str(e))
+        self.send(reply)
+        w.sent.pop("record", None)     # report what the action changed
+
+    def run(self):
+        Atspi.set_timeout(1000, 3000)  # a hung app costs a second, not 25
+        sel = selectors.DefaultSelector()
+        last = 0
+        while True:
+            if not self.sock:
+                self.connect()
+                if self.sock: sel.register(self.sock, selectors.EVENT_READ)
+                else: time.sleep(1); continue
+            for _ in sel.select(timeout=max(0, last + POLL - time.time())):
+                try: d = self.sock.recv(65536)
+                except BlockingIOError: continue
+                except OSError: d = b""
+                if not d:
+                    sel.unregister(self.sock); self.sock = None; break
+                self.buf += d
+                while b"\n" in self.buf:
+                    line, self.buf = self.buf.split(b"\n", 1)
+                    try: self.handle(json.loads(line))
+                    except ValueError: pass
+            if time.time() - last >= POLL:
+                last = time.time()
+                try: self.scan()
+                except Exception as e: print("vibeos-native: scan:", e, file=sys.stderr)
+
+if __name__ == "__main__":
+    try: Daemon().run()
+    except KeyboardInterrupt: pass

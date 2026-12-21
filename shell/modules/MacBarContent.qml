@@ -28,7 +28,8 @@ Item {
     const same = ToplevelManager.toplevels.values.filter(w => w.appId === t.appId);
     // The focused page or app's own actions (mods/ adapters), like a macOS app menu.
     const f = Bus.focused;
-    const own = f && f.actions.length ? [...f.actions.map(a => {
+    const acts = f ? Kinds.shown(f.kind, f.actions) : [];
+    const own = acts.length ? [...acts.map(a => {
       const l = Kinds.action(f.kind, a).label;
       return { label: l.charAt(0).toUpperCase() + l.slice(1), action: () => Bus.invoke(f.id, a) };
     }), { separator: true }] : [];

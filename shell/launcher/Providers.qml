@@ -24,7 +24,7 @@ Singleton {
     const f = Bus.focused;
     if (!f) return [];
     const where = f.record && f.record.title ? f.record.title : f.surface;
-    return f.actions.map(a => ({ title: Kinds.action(f.kind, a).label, subtitle: where, tag: f.kind,
+    return Kinds.shown(f.kind, f.actions).map(a => ({ title: Kinds.action(f.kind, a).label, subtitle: where, tag: f.kind,
                                  run: () => Bus.invoke(f.id, a) }));
   }
 

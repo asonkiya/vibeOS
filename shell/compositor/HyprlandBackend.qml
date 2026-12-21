@@ -20,9 +20,15 @@ Scope {
   function closeWindow(): void { lua("hl.dsp.window.close()"); }
   function stepWorkspace(by: int): void { lua(`hl.dsp.focus({ workspace = "e${by < 0 ? "-" : "+"}${Math.abs(by)}" })`); }
   // Hyprland's names: CTRL SHIFT ALT SUPER; keys as xkb names (l, Return, equal).
+  // After wtype has typed (the wheel's `type`), send_shortcut looks keys up in
+  // wtype's keymap and answers "key not found" until a real key is pressed:
+  // then wtype sends the chord itself, to the same focused window.
   function sendShortcut(mods: var, key: string): void {
     const m = mods.map(x => ({ ctrl: "CTRL", control: "CTRL", shift: "SHIFT", alt: "ALT", super: "SUPER", cmd: "SUPER" })[x] || x.toUpperCase());
-    lua(`hl.dsp.send_shortcut({ mods = ${JSON.stringify(m.join(" "))}, key = ${JSON.stringify(key)} })`);
+    const expr = `hl.dsp.send_shortcut({ mods = ${JSON.stringify(m.join(" "))}, key = ${JSON.stringify(key)} })`;
+    const w = ({ CTRL: "ctrl", SHIFT: "shift", ALT: "alt", SUPER: "logo" });
+    const wt = ["wtype", ...m.flatMap(x => ["-M", w[x] || x.toLowerCase()]), "-k", key, ...m.flatMap(x => ["-m", w[x] || x.toLowerCase()])];
+    Quickshell.execDetached(["sh", "-c", 'hyprctl dispatch "$1" | grep -qx ok || { shift; exec "$@"; }', "sh", expr, ...wt]);
   }
   // Minimized windows live on a hidden special workspace (Hyprland has no
   // minimize of its own).

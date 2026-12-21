@@ -46,6 +46,10 @@ hl.env("OZONE_PLATFORM", "wayland")
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
+-- Qt apps put their controls on the accessibility bus only when asked;
+-- apps/vibeos-native reads them there (restart-shell.sh starts the shell
+-- itself without it).
+hl.env("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1")
 local omarchy = os.getenv("OMARCHY_PATH") or "/usr/share/omarchy"
 if io.open(omarchy .. "/bin") then
     hl.env("OMARCHY_PATH", omarchy)

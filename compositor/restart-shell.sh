@@ -11,7 +11,7 @@ if pgrep -f "qs -p $repo/shell" >/dev/null && [ -f "$log" ]; then
   mode=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("wheelMode","normal"))' "$HOME/.config/vibeos/settings.json" 2>/dev/null || echo normal)
   printf '%s\tstop\t\t\t%s\t\t\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$mode" >> "$log"
 fi
-pkill -f "qs -p $repo/shell" ; pkill -f "$repo/bus/vibeos-bus" ; pkill -f "$repo/bus/vibeos-mods" ; pkill -f "$repo/apps/vibeos-electron"
+pkill -f "qs -p $repo/shell" ; pkill -f "$repo/bus/vibeos-bus" ; pkill -f "$repo/bus/vibeos-mods" ; pkill -f "$repo/apps/vibeos-electron" ; pkill -f "$repo/apps/vibeos-native"
 pkill -f "$repo/compositor/reload-watch.sh" ; pkill -f "inotifywait -mrq .* $repo/shell"
 pkill -f "inotifywait -mq .* $repo/mods"
 sleep 0.3
@@ -20,11 +20,13 @@ setsid "$repo/bus/vibeos-bus" serve >/dev/null 2>&1 &
 # side of them (apps/install-electron.sh opens the apps up).
 setsid "$repo/bus/vibeos-mods" >/dev/null 2>&1 &
 command -v node >/dev/null && setsid "$repo/apps/vibeos-electron" >/dev/null 2>&1 &
+# Native apps (GTK, Qt) through the accessibility bus.
+python3 -c "import gi; gi.require_version('Atspi', '2.0')" 2>/dev/null && setsid "$repo/apps/vibeos-native" >/dev/null 2>&1 &
 # reload-watch.sh reloads the shell on every save (Quickshell's own watch
 # misses some); with it running, turn Quickshell's off so a save reloads once.
 if command -v inotifywait >/dev/null; then
   setsid "$repo/compositor/reload-watch.sh" >/dev/null 2>&1 &   # one instance (flock)
-  VIBEOS_POLL_RELOAD=1 setsid qs -p "$repo/shell" >/dev/null 2>&1 &
+  VIBEOS_POLL_RELOAD=1 setsid env -u QT_LINUX_ACCESSIBILITY_ALWAYS_ON qs -p "$repo/shell" >/dev/null 2>&1 &
 else
-  setsid qs -p "$repo/shell" >/dev/null 2>&1 &
+  setsid env -u QT_LINUX_ACCESSIBILITY_ALWAYS_ON qs -p "$repo/shell" >/dev/null 2>&1 &
 fi

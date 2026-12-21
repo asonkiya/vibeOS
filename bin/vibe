@@ -10,7 +10,7 @@ focused instance, else the first.
   vibe ls [-a]                  surfaces: id, surface, kind, actions, title (-a: full records)
   vibe focused                  the focused surface, with its record
   vibe get ID                   one surface's record (JSON)
-  vibe do ID ACTION [JSON]      run one of its actions
+  vibe do ID ACTION [ARGS]      run one of its actions; ARGS is a JSON object or key=value words
   vibe eval ID 'JS'             run JS there and print the value (pages: the userScripts
                                 world, add --main for the page's own; apps: the window)
   vibe windows                  the compositor's windows (class, title, workspace)
@@ -99,6 +99,17 @@ def activity_spans(path, since):
         if end > t and end > since: spans.append((max(t, since), end, app or aid, title, surface))
     return spans
 
+def parse_args(a):
+    """A JSON object, or key=value words (values read as JSON when they parse): name=Downloads n=1."""
+    if not a: return {}
+    if a[0].lstrip().startswith("{"): return json.loads(a[0])
+    out = {}
+    for w in a:
+        k, _, v = w.partition("=")
+        try: out[k] = json.loads(v)
+        except ValueError: out[k] = v
+    return out
+
 def dur(s):
     s = int(s); return f"{s // 3600}h{s % 3600 // 60:02d}m" if s >= 3600 else f"{s // 60}m{s % 60:02d}s"
 
@@ -145,7 +156,7 @@ def main():
         return 0
     if cmd == "do" and len(rest) >= 2:
         ann, _ = asyncio.run(snapshot())
-        args = json.loads(rest[2]) if len(rest) > 2 else {}
+        args = parse_args(rest[2:])
         r = asyncio.run(request({"type": "invoke", "id": resolve(ann, rest[0]), "action": rest[1], "args": args}, "result"))
         out(r.get("value") if r.get("ok") else f"error: {r.get('error')}")
         return 0 if r.get("ok") else 1

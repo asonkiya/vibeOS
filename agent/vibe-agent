@@ -37,7 +37,9 @@ mods/app/<desktop id>.css|.js an Electron app, live on save (bus/mod-runtime.js 
 reads and drives what's open: e.g. `bin/vibe eval web:github.com 'document.title'` to inspect
 a page before writing its mod, `bin/vibe do ID ACTION` to try an action. `bin/vibe do youtube.com
 transcript` gives a video's text, `bin/vibe do <reading site> text` a chapter's. Reading sites:
-`vibeos.chapter({...})` in a mod (see mods/novellunar.com.js). `bin/vibe activity [hours]` shows
+`vibeos.chapter({...})` in a mod (see mods/novellunar.com.js). Native apps (GTK, Qt, LibreOffice)
+are surfaces too (apps/vibeos-native): `bin/vibe do <app id> tree` lists their controls, then
+`click name=...`, `type text=... name=...`, `key keys=ctrl+s`, `text`. `bin/vibe activity [hours]` shows
 what the owner had in front of them (personal data: use it only when they ask about it).
 Finish with one or two plain sentences saying what changed."""
 
