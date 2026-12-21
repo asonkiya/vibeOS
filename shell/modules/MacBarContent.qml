@@ -45,8 +45,11 @@ Item {
       { separator: true },
       { label: "Mission Control", shortcut: "Super ↑", action: () => OverviewState.open = true },
       { separator: true },
-      { label: "Close Window", shortcut: "Super Q", action: () => t.close() },
-      { label: `Quit ${appName}` + (same.length > 1 ? ` (${same.length} windows)` : ""), action: () => same.forEach(w => w.close()) },
+      { label: `Hide ${appName}`, shortcut: "Super Alt H", action: () => Compositor.hideApp("") },
+      { label: "Next Window", shortcut: "Super `", enabled: same.length > 1, action: () => Compositor.cycleApp() },
+      { separator: true },
+      { label: "Close Window", shortcut: "Super Shift W", action: () => t.close() },
+      { label: `Quit ${appName}` + (same.length > 1 ? ` (${same.length} windows)` : ""), shortcut: "Super Q", action: () => same.forEach(w => w.close()) },
     ];
   }
 

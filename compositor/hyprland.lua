@@ -224,7 +224,13 @@ hl.bind("XF86AudioPlay", hl.dsp.exec_cmd(qs .. " ipc call media toggle"),   { lo
 hl.bind("XF86AudioNext", hl.dsp.exec_cmd(qs .. " ipc call media next"),     { locked = true })
 hl.bind("XF86AudioPrev", hl.dsp.exec_cmd(qs .. " ipc call media previous"), { locked = true })
 hl.bind(mod .. " + RETURN", hl.dsp.exec_cmd(term))
-hl.bind(mod .. " + Q",      hl.dsp.window.close())
+-- Apps, macOS-style: Super+Q quits the app in front (all its windows),
+-- Super+` steps through its windows, Super+Alt+H hides it (its dock icon
+-- brings it back). One window: Super+Shift+W (Super+W is the wheel).
+hl.bind(mod .. " + Q",           hl.dsp.exec_cmd(qs .. " ipc call compositor quit"))
+hl.bind(mod .. " + SHIFT + W",   hl.dsp.window.close())
+hl.bind(mod .. " + GRAVE",       hl.dsp.exec_cmd(qs .. " ipc call compositor cycle"))
+hl.bind(mod .. " + ALT + H",     hl.dsp.exec_cmd(qs .. " ipc call compositor hide"))
 hl.bind(mod .. " + F",      hl.dsp.window.fullscreen())
 -- Minimize: put the window away; the dock shows it and brings it back.
 hl.bind(mod .. " + M",      hl.dsp.window.move({ workspace = "special:minimized", follow = false }))
@@ -254,7 +260,6 @@ local function switchStep(dir)
 end
 hl.bind(mod .. " + TAB",         switchStep(1))
 hl.bind(mod .. " + SHIFT + TAB", switchStep(-1))
-hl.bind(mod .. " + GRAVE",       switchStep(-1))
 hl.bind(mod .. " + ESCAPE", function()
     if switcher.steps ~= 0 then
         switcher.steps = 0

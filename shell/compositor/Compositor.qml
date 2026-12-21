@@ -1,6 +1,7 @@
 pragma Singleton
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import QtQuick
 
 // The one place that knows which compositor is running. Shell modules use only
@@ -15,6 +16,12 @@ import QtQuick
 //   minimized: [{ address, appId, title }] windows minimized (put away)
 //   minimize(address): put a window away ("" = the focused one)
 //   unminimize(address): bring it back to the current workspace, focused
+// Apps, macOS-style (an app = the windows sharing an app id):
+//   quitApp(): close every window of the focused app
+//   cycleApp(): the focused app's next window
+//   hideApp(): put all the focused app's windows away; its dock icon brings them back
+//   onScreen(toplevels): those not minimized; raise(toplevels): bring them all
+//     forward, the first one focused
 Singleton {
   id: root
   readonly property string name: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? "hyprland"
@@ -28,6 +35,19 @@ Singleton {
   readonly property var minimized: backend ? backend.minimized : []
   function minimize(address: string): void { if (backend) backend.minimize(address); }
   function unminimize(address: string): void { if (backend) backend.unminimize(address); }
+  readonly property var active: ToplevelManager.activeToplevel
+  function onScreen(list) { const away = minimized.map(m => m.toplevel); return list.filter(t => !away.includes(t)); }
+  function siblings() { const a = active; return a ? ToplevelManager.toplevels.values.filter(t => t.appId === a.appId) : []; }
+  function raise(list): void { for (const t of onScreen(list).slice().reverse()) t.activate(); }
+  function quitApp(): void { siblings().forEach(t => t.close()); }
+  function cycleApp(): void {
+    const s = onScreen(siblings());
+    if (s.length > 1) s[(s.indexOf(active) + 1) % s.length].activate();
+  }
+  function hideApp(appId: string): void {      // "": the focused app
+    const id = appId || (active ? active.appId : "");
+    if (id && backend && backend.hideApp) backend.hideApp(id);
+  }
   function command(verb: string): void {
     if (!backend) return;
     const [v, arg] = verb.split(" ");
@@ -50,6 +70,9 @@ Singleton {
     function minimize(): void { root.minimize(""); }
     function minimized(): string { return JSON.stringify(root.minimized); }
     function keys(chord: string): void { root.sendKeys(chord); }
+    function quit(): void { root.quitApp(); }
+    function cycle(): void { root.cycleApp(); }
+    function hide(): void { root.hideApp(""); }
   }
 
   LazyLoader { id: hypr; active: root.name === "hyprland"; HyprlandBackend {} }

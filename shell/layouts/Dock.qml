@@ -106,6 +106,8 @@ Variants {
                         : { label: "Remove from Dock", action: () => setPinned(pinnedIds.filter(p => key(p) !== it.id)) });
       if (ws.length) {
         out.push({ separator: true });
+        if (Compositor.onScreen(ws).length)
+          out.push({ label: "Hide", action: () => Compositor.hideApp(ws[0].appId) });
         out.push({ label: ws.length > 1 ? `Quit (${ws.length} windows)` : "Quit", action: () => ws.forEach(t => t.close()) });
       }
       return out;
@@ -123,8 +125,13 @@ Variants {
         it.entry.execute();
         return;
       }
-      const i = ws.findIndex(t => t.activated);
-      ws[(i + 1) % ws.length].activate();
+      // Like the macOS dock: a hidden app comes back whole; an app in the
+      // background comes forward with all its windows; the app in front
+      // steps to its next window.
+      const vis = Compositor.onScreen(ws);
+      if (!vis.length) { Compositor.minimized.filter(m => ws.includes(m.toplevel)).forEach(m => Compositor.unminimize(m.address)); return; }
+      const i = vis.findIndex(t => t.activated);
+      if (i < 0) Compositor.raise(vis); else vis[(i + 1) % vis.length].activate();
     }
 
     Rectangle {

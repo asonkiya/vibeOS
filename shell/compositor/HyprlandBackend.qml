@@ -23,6 +23,9 @@ Scope {
     target: Hyprland
     function onRawEvent(e) {
       if (e.name === "openwindow") Quickshell.execDetached([Quickshell.shellDir + "/../compositor/fit-window.sh", e.data.split(",")[0]]);
+      // Focus from the keyboard, the dock or the switcher doesn't raise a
+      // floating window by itself (a click does): the window in front is on top.
+      else if (e.name === "activewindowv2" && e.data) lua(`hl.dsp.window.bring_to_top({ window = "address:0x${e.data}" })`);
     }
   }
   function closeWindow(): void { lua("hl.dsp.window.close()"); }
@@ -42,10 +45,16 @@ Scope {
   // minimize of its own).
   readonly property var minimized: Hyprland.toplevels.values
     .filter(t => t.workspace && t.workspace.name === "special:minimized")
-    .map(t => ({ address: t.address, appId: (t.lastIpcObject || {}).class || (t.wayland ? t.wayland.appId : ""), title: t.title }))
+    .map(t => ({ address: t.address, appId: (t.lastIpcObject || {}).class || (t.wayland ? t.wayland.appId : ""), title: t.title, toplevel: t.wayland }))
   function minimize(address: string): void {
     const sel = address ? `, window = "address:0x${address.replace(/^0x/, "")}"` : "";
     lua(`hl.dsp.window.move({ workspace = "special:minimized", follow = false${sel} })`);
+  }
+  // Hide an app, macOS-style: all its windows put away at once.
+  function hideApp(appId: string): void {
+    Hyprland.toplevels.values
+      .filter(t => t.wayland && t.wayland.appId === appId && !(t.workspace && t.workspace.name === "special:minimized"))
+      .forEach(t => minimize(t.address));
   }
   function unminimize(address: string): void {
     const sel = `window = "address:0x${address.replace(/^0x/, "")}"`;

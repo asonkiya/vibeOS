@@ -20,4 +20,13 @@ if (nw, nh) != (w, h):
     for d in (f'hl.dsp.window.resize({{ x = {nw}, y = {nh}, window = "address:{c["address"]}" }})',
               f'hl.dsp.window.center({{ window = "address:{c["address"]}" }})'):
         subprocess.run(["hyprctl", "dispatch", d], capture_output=True)
+# Cascade, like macOS: not exactly on top of a window already there.
+c = next((x for x in j("clients") if x["address"] == sys.argv[1]), c)
+x, y = c["at"]
+taken = {tuple(o["at"]) for o in j("clients") if o["address"] != c["address"] and o["workspace"]["id"] == c["workspace"]["id"]}
+n = 0
+while any(abs(x - tx) < 6 and abs(y - ty) < 6 for tx, ty in taken) and n < 8:
+    x, y, n = x + 28, y + 28, n + 1
+if n:
+    subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.move({{ x = {x}, y = {y}, window = "address:{c["address"]}" }})'], capture_output=True)
 PY

@@ -59,10 +59,10 @@ Singleton {
     done = g;
     const app = apps.length ? apps[wrap(steps)] : null;
     close();
-    if (app) app.windows[0].activate();
+    if (app) Compositor.raise(app.windows);
   }
   function cancel(g: int): void { if (g > done) { done = g; close(); } }
-  function pick(i: int): void { done = gesture; const app = apps[i]; close(); if (app) app.windows[0].activate(); }
+  function pick(i: int): void { done = gesture; const app = apps[i]; close(); if (app) Compositor.raise(app.windows); }
   function close(): void { open = false; shown = false; reveal.stop(); }
   Timer { id: reveal; interval: Theme.switcherDelayMs; onTriggered: if (root.open) root.shown = true }
 
