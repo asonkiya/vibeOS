@@ -123,8 +123,11 @@ hl.animation({ leaf = "fade",       enabled = true, speed = 3.03, bezier = "almo
 hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "easeOutQuint", style = "slide" })
 
 if desktop then
-    -- Every window floats, centred where it opens.
-    hl.window_rule({ name = "vibeos-float", match = { class = ".*" }, float = true, center = true })
+    -- Every window floats, centred where it opens, and fits on the screen
+    -- with its title bar below the menu bar (web apps ask for 980 px on a
+    -- 1000 px screen, which put their tops off it).
+    hl.window_rule({ name = "vibeos-float", match = { class = ".*" }, float = true, center = true,
+                     max_size = "monitor_w*0.96 monitor_h*0.86" })
 end
 
 -- Title bars with macOS-style buttons, from the hyprbars plugin once
