@@ -7,6 +7,7 @@
 repo=$(cd "$(dirname "$0")/.." && pwd)
 pkill -f "qs -p $repo/shell" ; pkill -f "$repo/bus/vibeos-bus" ; pkill -f "$repo/browser/vibeos-styles"
 pkill -f "$repo/compositor/reload-watch.sh" ; pkill -f "inotifywait -mrq .* $repo/shell"
+pkill -f "inotifywait -mq .* $repo/browser/styles"
 sleep 0.3
 setsid "$repo/bus/vibeos-bus" serve >/dev/null 2>&1 &
 # Site styles for the browser extension (browser/styles/*.css; waits for the bus).

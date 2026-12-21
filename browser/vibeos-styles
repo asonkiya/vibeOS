@@ -66,6 +66,7 @@ async def main():
                     await writer.drain()
             await p.wait()
             await asyncio.sleep(0.2)
+            os.makedirs(DIR, exist_ok=True)
             for h in hosts(): send(style(h))
             await writer.drain()
 
