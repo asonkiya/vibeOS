@@ -18,6 +18,12 @@ Scope {
   function focusDirection(dir: string): void { lua(`hl.dsp.focus({ direction = "${dir}" })`); }
   function toggleFullscreen(): void { lua("hl.dsp.window.fullscreen()"); }
   function closeWindow(): void { lua("hl.dsp.window.close()"); }
+  function stepWorkspace(by: int): void { lua(`hl.dsp.focus({ workspace = "e${by < 0 ? "-" : "+"}${Math.abs(by)}" })`); }
+  // Hyprland's names: CTRL SHIFT ALT SUPER; keys as xkb names (l, Return, equal).
+  function sendShortcut(mods: var, key: string): void {
+    const m = mods.map(x => ({ ctrl: "CTRL", control: "CTRL", shift: "SHIFT", alt: "ALT", super: "SUPER", cmd: "SUPER" })[x] || x.toUpperCase());
+    lua(`hl.dsp.send_shortcut({ mods = ${JSON.stringify(m.join(" "))}, key = ${JSON.stringify(key)} })`);
+  }
   // Minimized windows live on a hidden special workspace (Hyprland has no
   // minimize of its own).
   readonly property var minimized: Hyprland.toplevels.values

@@ -7,7 +7,9 @@ import QtQuick
 // this interface; a new compositor means a new backend file, nothing else.
 //   workspaces: [{ id: int, name: string, focused: bool, urgent: bool }]
 //   focusWorkspace(name)
-//   command(verb): "focus left|right|up|down", "fullscreen", "close"
+//   command(verb): "focus left|right|up|down", "fullscreen", "close", "minimize",
+//     "workspace prev|next"
+//   sendKeys(chord): send a shortcut such as "ctrl+shift+t" to the focused window
 //   keyGrab(name): switch the compositor's binds to a named set while a shell
 //     surface needs keys the compositor would take; "" restores them
 //   minimized: [{ address, appId, title }] windows minimized (put away)
@@ -32,13 +34,22 @@ Singleton {
     if (v === "focus") backend.focusDirection(arg);
     else if (v === "fullscreen") backend.toggleFullscreen();
     else if (v === "close") backend.closeWindow();
+    else if (v === "minimize") backend.minimize("");
+    else if (v === "workspace") backend.stepWorkspace(arg === "prev" ? -1 : 1);
     else console.warn(`Compositor: unknown command "${verb}"`);
+  }
+
+  function sendKeys(chord: string): void {
+    if (!backend) return;
+    const parts = chord.toLowerCase().split("+");
+    backend.sendShortcut(parts.slice(0, -1), parts[parts.length - 1]);
   }
 
   IpcHandler {
     target: "compositor"
     function minimize(): void { root.minimize(""); }
     function minimized(): string { return JSON.stringify(root.minimized); }
+    function keys(chord: string): void { root.sendKeys(chord); }
   }
 
   LazyLoader { id: hypr; active: root.name === "hyprland"; HyprlandBackend {} }

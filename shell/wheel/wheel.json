@@ -1,46 +1,796 @@
 {
-  "normal": {
-    "_top": {
-      "title": "Hyper",
-      "items": [
-        { "key": "O", "code": "o", "label": "Open apps", "group": true },
-        { "key": "W", "code": "w", "label": "Window", "group": true },
-        { "key": "S", "code": "s", "label": "System", "group": true },
-        { "key": "P", "code": "p", "label": "Page", "group": true, "layer": "_page" },
-        { "key": "Space", "code": "spacebar", "label": "Launcher", "run": "qs -p \"$VIBEOS_SHELL\" ipc call launcher toggle" },
-        { "key": "T", "code": "t", "label": "Terminal", "run": "foot" },
-        { "key": "1", "code": "1", "label": "Workspace 1", "workspace": "1" },
-        { "key": "2", "code": "2", "label": "Workspace 2", "workspace": "2" },
-        { "key": "3", "code": "3", "label": "Workspace 3", "workspace": "3" },
-        { "key": "R", "code": "r", "label": "Reload shell", "run": "qs -p \"$VIBEOS_SHELL\" ipc call dev reload" },
-        { "key": "/", "code": "slash", "label": "Search", "run": "qs -p \"$VIBEOS_SHELL\" ipc call launcher open ''" }
-      ]
+ "normal": {
+  "_top": {
+   "title": "Hyper",
+   "items": [
+    {
+     "key": "O",
+     "code": "o",
+     "label": "Open apps",
+     "group": true
     },
-    "o": {
-      "title": "Open apps",
-      "items": [
-        { "key": "T", "code": "t", "label": "Terminal", "run": "foot" },
-        { "key": "B", "code": "b", "label": "Browser", "run": "xdg-open https://" },
-        { "key": "F", "code": "f", "label": "Files", "run": "foot -e sh -c 'ls; exec sh'" }
-      ]
+    {
+     "key": "L",
+     "code": "l",
+     "label": "Lookup",
+     "group": true
     },
-    "w": {
-      "title": "Window",
-      "items": [
-        { "key": "H", "code": "h", "label": "Focus left", "compositor": "focus left" },
-        { "key": "J", "code": "j", "label": "Focus down", "compositor": "focus down" },
-        { "key": "K", "code": "k", "label": "Focus up", "compositor": "focus up" },
-        { "key": "L", "code": "l", "label": "Focus right", "compositor": "focus right" },
-        { "key": "F", "code": "f", "label": "Fullscreen", "compositor": "fullscreen" },
-        { "key": "Q", "code": "q", "label": "Close window", "compositor": "close" }
-      ]
+    {
+     "key": "W",
+     "code": "w",
+     "label": "Window",
+     "group": true
     },
-    "s": {
-      "title": "System",
-      "items": [
-        { "key": "R", "code": "r", "label": "Reload shell", "run": "qs -p \"$VIBEOS_SHELL\" ipc call dev reload" },
-        { "key": "L", "code": "l", "label": "Lock (not live-edited)", "run": "true" }
-      ]
+    {
+     "key": "S",
+     "code": "s",
+     "label": "System",
+     "group": true
+    },
+    {
+     "key": "A",
+     "code": "a",
+     "label": "AI",
+     "group": true
+    },
+    {
+     "key": "G",
+     "code": "g",
+     "label": "Games",
+     "group": true
+    },
+    {
+     "key": "M",
+     "code": "m",
+     "label": "Modes",
+     "group": true
+    },
+    {
+     "key": ".",
+     "code": "period",
+     "label": "Page",
+     "group": true,
+     "layer": "_page"
+    },
+    {
+     "key": "Space",
+     "code": "spacebar",
+     "label": "Launcher",
+     "run": "qs -p \"$VIBEOS_SHELL\" ipc call launcher toggle"
+    },
+    {
+     "key": "Y",
+     "code": "y",
+     "label": "Copy",
+     "keys": "ctrl+shift+c",
+     "app": [
+      "^(com\\.mitchellh\\.ghostty|foot|footclient|kitty|Alacritty)$"
+     ]
+    },
+    {
+     "key": "Y",
+     "code": "y",
+     "label": "Copy",
+     "keys": "ctrl+c"
+    },
+    {
+     "key": "P",
+     "code": "p",
+     "label": "Paste",
+     "keys": "ctrl+shift+v",
+     "app": [
+      "^(com\\.mitchellh\\.ghostty|foot|footclient|kitty|Alacritty)$"
+     ]
+    },
+    {
+     "key": "P",
+     "code": "p",
+     "label": "Paste",
+     "keys": "ctrl+v"
+    },
+    {
+     "key": "U",
+     "code": "u",
+     "label": "Undo",
+     "keys": "ctrl+z"
+    },
+    {
+     "key": "/",
+     "code": "slash",
+     "label": "Find",
+     "keys": "ctrl+f"
+    },
+    {
+     "key": "F",
+     "code": "f",
+     "label": "Address bar",
+     "keys": "ctrl+l"
+    },
+    {
+     "key": "Q",
+     "code": "q",
+     "label": "Quit app",
+     "keys": "ctrl+q"
+    },
+    {
+     "key": "D",
+     "code": "d",
+     "label": "Close tab",
+     "keys": "ctrl+w"
+    },
+    {
+     "key": "N",
+     "code": "n",
+     "label": "New tab",
+     "keys": "ctrl+t"
+    },
+    {
+     "key": "B",
+     "code": "b",
+     "label": "tmux prefix",
+     "keys": "ctrl+b",
+     "app": [
+      "^(com\\.mitchellh\\.ghostty|foot|footclient|kitty|Alacritty)$"
+     ]
+    },
+    {
+     "key": "=",
+     "code": "equal_sign",
+     "label": "Zoom in",
+     "keys": "ctrl+equal"
+    },
+    {
+     "key": "-",
+     "code": "hyphen",
+     "label": "Zoom out",
+     "keys": "ctrl+minus"
+    },
+    {
+     "key": "E",
+     "code": "e",
+     "label": "Scratchpad",
+     "run": "mkdir -p ~/notes && foot --app-id=vibeos.scratch nvim ~/notes/scratch.md"
+    },
+    {
+     "key": "I",
+     "code": "i",
+     "label": "Idea",
+     "run": "mkdir -p ~/notes/ideas && foot --app-id=vibeos.scratch nvim ~/notes/ideas/\"$(date +%Y-%m-%d-%H%M%S)\".md"
+    },
+    {
+     "key": "T",
+     "code": "t",
+     "label": "Todo",
+     "run": "mkdir -p ~/notes && foot --app-id=vibeos.scratch nvim ~/notes/todo.md"
     }
+   ]
+  },
+  "o": {
+   "title": "Open apps",
+   "items": [
+    {
+     "key": "G",
+     "code": "g",
+     "label": "Browser",
+     "open": "google-chrome"
+    },
+    {
+     "key": "E",
+     "code": "e",
+     "label": "Outlook",
+     "open": "Microsoft Outlook"
+    },
+    {
+     "key": "D",
+     "code": "d",
+     "label": "Discord",
+     "open": "Discord"
+    },
+    {
+     "key": "N",
+     "code": "n",
+     "label": "Notes",
+     "open": "obsidian"
+    },
+    {
+     "key": "T",
+     "code": "t",
+     "label": "Terminal",
+     "open": "com.mitchellh.ghostty"
+    },
+    {
+     "key": "Z",
+     "code": "z",
+     "label": "Zoom",
+     "open": "Zoom"
+    },
+    {
+     "key": "F",
+     "code": "f",
+     "label": "Files",
+     "open": "org.gnome.Nautilus"
+    },
+    {
+     "key": "M",
+     "code": "m",
+     "label": "Messages",
+     "open": "Google Messages"
+    },
+    {
+     "key": "C",
+     "code": "c",
+     "label": "Screenshot",
+     "run": "$VIBEOS_SHELL/../compositor/screenshot.sh region",
+     "icon": "applets-screenshooter"
+    },
+    {
+     "key": "W",
+     "code": "w",
+     "label": "WhatsApp",
+     "open": "WhatsApp"
+    },
+    {
+     "key": "V",
+     "code": "v",
+     "label": "VS Code",
+     "open": "com.microsoft.VSCode"
+    },
+    {
+     "key": "S",
+     "code": "s",
+     "label": "Slack",
+     "open": "Slack"
+    },
+    {
+     "key": "A",
+     "code": "a",
+     "label": "Claude",
+     "open": "com.anthropic.Claude"
+    },
+    {
+     "key": "K",
+     "code": "k",
+     "label": "Kindle",
+     "open": "Kindle"
+    }
+   ]
+  },
+  "l": {
+   "title": "Lookup",
+   "items": [
+    {
+     "key": "I",
+     "code": "i",
+     "label": "Instagram DM",
+     "url": "https://www.instagram.com/direct/t/5082114295174947/"
+    },
+    {
+     "key": "Y",
+     "code": "y",
+     "label": "YouTube",
+     "url": "https://youtube.com"
+    },
+    {
+     "key": "M",
+     "code": "m",
+     "label": "YouTube Music",
+     "url": "https://music.youtube.com"
+    },
+    {
+     "key": "T",
+     "code": "t",
+     "label": "Transit map",
+     "url": "https://mychtransit.org/map"
+    },
+    {
+     "key": "N",
+     "code": "n",
+     "label": "localhost:8080",
+     "url": "http://localhost:8080/"
+    },
+    {
+     "key": "S",
+     "code": "s",
+     "label": "Twitch",
+     "url": "https://twitch.tv"
+    },
+    {
+     "key": "C",
+     "code": "c",
+     "label": "Canvas",
+     "url": "https://canvas.unc.edu"
+    },
+    {
+     "key": "G",
+     "code": "g",
+     "label": "GitHub",
+     "url": "https://github.com"
+    }
+   ]
+  },
+  "w": {
+   "title": "Window",
+   "items": [
+    {
+     "key": ";",
+     "code": "semicolon",
+     "label": "Hide (minimize)",
+     "compositor": "minimize"
+    },
+    {
+     "key": "J",
+     "code": "j",
+     "label": "Previous desktop",
+     "compositor": "workspace prev"
+    },
+    {
+     "key": "K",
+     "code": "k",
+     "label": "Next desktop",
+     "compositor": "workspace next"
+    },
+    {
+     "key": "M",
+     "code": "m",
+     "label": "Maximize",
+     "run": "qs -p \"$VIBEOS_SHELL\" ipc call windows snap fill"
+    },
+    {
+     "key": "F",
+     "code": "f",
+     "label": "Full screen",
+     "compositor": "fullscreen"
+    },
+    {
+     "key": "U",
+     "code": "u",
+     "label": "Mission Control",
+     "run": "qs -p \"$VIBEOS_SHELL\" ipc call overview toggle"
+    },
+    {
+     "key": "H",
+     "code": "h",
+     "label": "Left half",
+     "run": "qs -p \"$VIBEOS_SHELL\" ipc call windows snap left"
+    },
+    {
+     "key": "L",
+     "code": "l",
+     "label": "Right half",
+     "run": "qs -p \"$VIBEOS_SHELL\" ipc call windows snap right"
+    },
+    {
+     "key": "C",
+     "code": "c",
+     "label": "Centre",
+     "run": "qs -p \"$VIBEOS_SHELL\" ipc call windows snap center"
+    },
+    {
+     "key": "R",
+     "code": "r",
+     "label": "Restore size",
+     "run": "qs -p \"$VIBEOS_SHELL\" ipc call windows snap restore"
+    },
+    {
+     "key": "Q",
+     "code": "q",
+     "label": "Close window",
+     "compositor": "close"
+    }
+   ]
+  },
+  "s": {
+   "title": "System",
+   "items": [
+    {
+     "key": "I",
+     "code": "i",
+     "label": "Volume up",
+     "run": "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"
+    },
+    {
+     "key": "K",
+     "code": "k",
+     "label": "Volume down",
+     "run": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+    },
+    {
+     "key": "M",
+     "code": "m",
+     "label": "Mute",
+     "run": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+    },
+    {
+     "key": "U",
+     "code": "u",
+     "label": "Brighter",
+     "run": "brightnessctl -q set 5%+"
+    },
+    {
+     "key": "J",
+     "code": "j",
+     "label": "Dimmer",
+     "run": "brightnessctl -q set 5%-"
+    },
+    {
+     "key": "P",
+     "code": "p",
+     "label": "Play / pause",
+     "run": "qs -p \"$VIBEOS_SHELL\" ipc call media toggle"
+    },
+    {
+     "key": "L",
+     "code": "l",
+     "label": "Lock screen",
+     "run": "$VIBEOS_SHELL/../compositor/lock.sh"
+    },
+    {
+     "key": "R",
+     "code": "r",
+     "label": "Reload shell",
+     "run": "qs -p \"$VIBEOS_SHELL\" ipc call dev reload"
+    }
+   ]
+  },
+  "a": {
+   "title": "AI",
+   "items": [
+    {
+     "key": "C",
+     "code": "c",
+     "label": "Claude",
+     "open": "com.anthropic.Claude"
+    },
+    {
+     "key": "G",
+     "code": "g",
+     "label": "ChatGPT",
+     "open": "ChatGPT"
+    }
+   ]
+  },
+  "g": {
+   "title": "Games",
+   "items": [
+    {
+     "key": "1",
+     "code": "1",
+     "label": "Catfishing",
+     "url": "https://catfishing.net"
+    },
+    {
+     "key": "2",
+     "code": "2",
+     "label": "Thrice",
+     "url": "https://thrice.geekswhodrink.com"
+    },
+    {
+     "key": "3",
+     "code": "3",
+     "label": "Wordle",
+     "url": "https://www.nytimes.com/games/wordle"
+    },
+    {
+     "key": "4",
+     "code": "4",
+     "label": "Connections",
+     "url": "https://www.nytimes.com/games/connections"
+    },
+    {
+     "key": "5",
+     "code": "5",
+     "label": "Strands",
+     "url": "https://www.nytimes.com/games/strands"
+    },
+    {
+     "key": "6",
+     "code": "6",
+     "label": "FoodGuessr",
+     "url": "https://www.foodguessr.com"
+    },
+    {
+     "key": "7",
+     "code": "7",
+     "label": "TimeGuessr",
+     "url": "https://timeguessr.com"
+    },
+    {
+     "key": "0",
+     "code": "0",
+     "label": "GeoGuessr",
+     "url": "https://www.geoguessr.com/daily-challenge"
+    },
+    {
+     "key": "S",
+     "code": "s",
+     "label": "Costcodle",
+     "url": "https://costcodle.com"
+    },
+    {
+     "key": "D",
+     "code": "d",
+     "label": "Tradle",
+     "url": "https://oec.world/en/tradle"
+    },
+    {
+     "key": "Q",
+     "code": "q",
+     "label": "Pokedoku",
+     "url": "https://pokedoku.com"
+    },
+    {
+     "key": "W",
+     "code": "w",
+     "label": "Contexto",
+     "url": "https://contexto.me"
+    },
+    {
+     "key": "R",
+     "code": "r",
+     "label": "Worldle",
+     "url": "https://worldle.teuteuf.fr"
+    }
+   ]
+  },
+  "m": {
+   "title": "Modes",
+   "items": [
+    {
+     "key": "P",
+     "code": "p",
+     "label": "Programming",
+     "mode": "programming"
+    },
+    {
+     "key": "N",
+     "code": "n",
+     "label": "Normal",
+     "mode": "normal"
+    }
+   ]
   }
+ },
+ "programming": {
+  "_top": {
+   "title": "Hyper",
+   "items": [
+    {
+     "key": "K",
+     "code": "k",
+     "label": "Claude Code",
+     "group": true
+    },
+    {
+     "key": "S",
+     "code": "s",
+     "label": "tmux",
+     "group": true
+    },
+    {
+     "key": "V",
+     "code": "v",
+     "label": "Vim",
+     "group": true
+    },
+    {
+     "key": "G",
+     "code": "g",
+     "label": "Git",
+     "group": true
+    },
+    {
+     "key": "M",
+     "code": "m",
+     "label": "Normal mode",
+     "mode": "normal"
+    }
+   ]
+  },
+  "g": {
+   "title": "Git",
+   "items": [
+    {
+     "key": "S",
+     "code": "s",
+     "label": "status",
+     "type": "git status\n"
+    },
+    {
+     "key": "A",
+     "code": "a",
+     "label": "add .",
+     "type": "git add .\n"
+    },
+    {
+     "key": "C",
+     "code": "c",
+     "label": "commit",
+     "type": "git commit -m \""
+    },
+    {
+     "key": "P",
+     "code": "p",
+     "label": "push",
+     "type": "git push\n"
+    },
+    {
+     "key": "L",
+     "code": "l",
+     "label": "log",
+     "type": "git log --oneline\n"
+    },
+    {
+     "key": "D",
+     "code": "d",
+     "label": "diff",
+     "type": "git diff\n"
+    },
+    {
+     "key": "B",
+     "code": "b",
+     "label": "branch",
+     "type": "git branch\n"
+    },
+    {
+     "key": "U",
+     "code": "u",
+     "label": "pull",
+     "type": "git pull\n"
+    },
+    {
+     "key": "Z",
+     "code": "z",
+     "label": "stash",
+     "type": "git stash\n"
+    },
+    {
+     "key": "R",
+     "code": "r",
+     "label": "stash pop",
+     "type": "git stash pop\n"
+    }
+   ]
+  },
+  "k": {
+   "title": "Claude Code",
+   "items": [
+    {
+     "key": "R",
+     "code": "r",
+     "label": "/resume",
+     "type": "/resume\n"
+    },
+    {
+     "key": "I",
+     "code": "i",
+     "label": "/init",
+     "type": "/init\n"
+    },
+    {
+     "key": "C",
+     "code": "c",
+     "label": "/clear",
+     "type": "/clear\n"
+    },
+    {
+     "key": "H",
+     "code": "h",
+     "label": "/help",
+     "type": "/help\n"
+    },
+    {
+     "key": "B",
+     "code": "b",
+     "label": "/bug",
+     "type": "/bug\n"
+    },
+    {
+     "key": "P",
+     "code": "p",
+     "label": "/plan",
+     "type": "/plan\n"
+    },
+    {
+     "key": "X",
+     "code": "x",
+     "label": "exit",
+     "type": "exit\n"
+    },
+    {
+     "key": "O",
+     "code": "o",
+     "label": "claude",
+     "type": "claude\n"
+    },
+    {
+     "key": "M",
+     "code": "m",
+     "label": "Mode (Shift+Tab)",
+     "keys": "shift+Tab"
+    }
+   ]
+  },
+  "s": {
+   "title": "tmux",
+   "items": [
+    {
+     "key": "H",
+     "code": "h",
+     "label": "Window 0",
+     "run": "tmux select-window -t :0"
+    },
+    {
+     "key": "J",
+     "code": "j",
+     "label": "Window 1",
+     "run": "tmux select-window -t :1"
+    },
+    {
+     "key": "K",
+     "code": "k",
+     "label": "Window 2",
+     "run": "tmux select-window -t :2"
+    },
+    {
+     "key": "L",
+     "code": "l",
+     "label": "Window 3",
+     "run": "tmux select-window -t :3"
+    },
+    {
+     "key": "N",
+     "code": "n",
+     "label": "New window",
+     "run": "tmux new-window"
+    },
+    {
+     "key": "X",
+     "code": "x",
+     "label": "Kill window",
+     "run": "tmux kill-window"
+    }
+   ]
+  },
+  "v": {
+   "title": "Vim",
+   "items": [
+    {
+     "key": ";",
+     "code": "semicolon",
+     "label": ":w",
+     "type": ":w\n"
+    },
+    {
+     "key": "Q",
+     "code": "q",
+     "label": ":q",
+     "type": ":q\n"
+    },
+    {
+     "key": "X",
+     "code": "x",
+     "label": ":wq",
+     "type": ":wq\n"
+    },
+    {
+     "key": "N",
+     "code": "n",
+     "label": ":q!",
+     "type": ":q!\n"
+    },
+    {
+     "key": "E",
+     "code": "e",
+     "label": ":e!",
+     "type": ":e!\n"
+    },
+    {
+     "key": "O",
+     "code": "o",
+     "label": "nvim .",
+     "type": "nvim .\n"
+    }
+   ]
+  }
+ }
 }

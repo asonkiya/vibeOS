@@ -37,7 +37,9 @@ LazyLoader {
       if (e.key >= Qt.Key_0 && e.key <= Qt.Key_9) return String.fromCharCode(e.key);
       return ({ [Qt.Key_Space]: "spacebar", [Qt.Key_Return]: "return_or_enter", [Qt.Key_Slash]: "slash",
                 [Qt.Key_Minus]: "hyphen", [Qt.Key_Equal]: "equal_sign", [Qt.Key_Semicolon]: "semicolon",
-                [Qt.Key_Comma]: "comma", [Qt.Key_Period]: "period" })[e.key] || "";
+                [Qt.Key_Comma]: "comma", [Qt.Key_Period]: "period", [Qt.Key_BracketLeft]: "open_bracket",
+                [Qt.Key_BracketRight]: "close_bracket", [Qt.Key_Apostrophe]: "quote", [Qt.Key_Backslash]: "backslash",
+                [Qt.Key_QuoteLeft]: "grave_accent_and_tilde", [Qt.Key_Tab]: "tab" })[e.key] || "";
     }
     readonly property var modifierKeys: [Qt.Key_Super_L, Qt.Key_Super_R, Qt.Key_Meta, Qt.Key_Alt,
                                          Qt.Key_Control, Qt.Key_Shift, Qt.Key_Hyper_L, Qt.Key_Hyper_R]

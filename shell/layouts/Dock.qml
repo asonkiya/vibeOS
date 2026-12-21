@@ -34,9 +34,16 @@ Variants {
       width: shelf.width; height: shelf.height + (win.hoverPos >= 0 ? Theme.dockIcon * (Theme.dockMagnify - 1) + 4 : 0)
     }
 
-    FileView { id: dockFile; path: Qt.resolvedUrl("dock.json"); blockLoading: true; watchChanges: true; onFileChanged: reload() }
+    // The owner's pins (~/.config/vibeos/dock.json, written by Keep in Dock),
+    // else the repo's default set next to this file.
+    FileView { id: dockFile; path: Config.dir + "/dock.json"; blockLoading: true; watchChanges: true; printErrors: false
+               onFileChanged: reload() }
+    FileView { id: dockDefault; path: Qt.resolvedUrl("dock.json"); blockLoading: true; watchChanges: true; onFileChanged: reload() }
     readonly property var pinnedIds: {
-      try { return JSON.parse(dockFile.text()).pinned || []; } catch (e) { return []; }
+      for (const f of [dockFile, dockDefault]) {
+        try { return JSON.parse(f.text()).pinned || []; } catch (e) {}
+      }
+      return [];
     }
     function setPinned(ids) { dockFile.setText(JSON.stringify({ pinned: ids }, null, 2) + "\n"); }
 

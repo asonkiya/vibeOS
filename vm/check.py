@@ -88,8 +88,10 @@ if h is None:
 else:
     out("ok" if h.get("apps", 0) > 0 else "FAIL", "app list", f"{h.get('apps')} apps")
     if h.get("dockEnabled"):
-        try: pinned = len(json.load(open(SHELL + "/layouts/dock.json")).get("pinned", []))
-        except Exception: pinned = 0
+        pinned = 0
+        for f in [os.path.expanduser("~/.config/vibeos/dock.json"), SHELL + "/layouts/dock.json"]:
+            try: pinned = len(json.load(open(f)).get("pinned", [])); break
+            except Exception: pass
         n = h.get("dockItems", 0)
         out("ok" if n > 0 or pinned == 0 else "FAIL", "dock", f"{n} items ({pinned} pinned)")
 targets = run("qs", "-p", SHELL, "ipc", "show")

@@ -59,9 +59,9 @@ Edit files under `shell/` and save; the shell reloads in ~80 ms. Other commands:
 
 | Where | What | To customize |
 |---|---|---|
-| `shell/Config.qml`, `shell/settings.json` | Switches with defaults in Config.qml, the owner's choices in settings.json (System Settings, Super+, writes it via `Config.set`): `look` mac/vibe, `barMode`, `wallpaper`, `dock`, `dockIcon`, `dockMagnify`, `hotCorners`, `idleLockMinutes` | New setting = a `pref("key", default)` line here, plus a row in `system/Settings.qml` |
+| `shell/Config.qml`, `~/.config/vibeos/settings.json` | Switches with defaults in Config.qml, the owner's choices in `~/.config/vibeos/settings.json`, **outside the repo** so syncs and updates never reset them (System Settings, Super+, writes it via `Config.set`; the vibe agent gets `--add-dir` for it): `look` mac/vibe, `barMode`, `wallpaper`, `dock`, `dockIcon`, `dockMagnify`, `hotCorners`, `idleLockMinutes`, `wheelMode` | New setting = a `pref("key", default)` line here, plus a row in `system/Settings.qml` |
 | `shell/Theme.qml`, `shell/wheel/WheelTheme.qml` | Every colour, size and time | Edit values; the wheel's mirror karabiner-config's `hud/Theme.swift` |
-| `shell/layouts/` | Where the bar sits (PanelBar, FloatingBar), the Wallpaper and the Dock | New placement = new file + a `Config` value; `Config.wallpaper`, `Config.dock`; pinned dock apps in `layouts/dock.json` |
+| `shell/layouts/` | Where the bar sits (PanelBar, FloatingBar), the Wallpaper and the Dock | New placement = new file + a `Config` value; `Config.wallpaper`, `Config.dock`; pinned dock apps in `~/.config/vibeos/dock.json` (Keep in Dock), defaults in `layouts/dock.json` |
 | `shell/modules/` | Bar pieces. `MacBarContent.qml` (look "mac"): ✦ menu, app name + app menu, battery, Control Center, search, clock (opens Notification Center). `BarContent.qml` (look "vibe"): pills, search pill | Add to the content file for the look |
 | `shell/switcher/` | App switcher, Super+Tab (MRU, tap flips; gesture tracked in hyprland.lua) | `Theme.switcher*` |
 | `shell/notify/` | Notification daemon, banners, Notification Center + calendar, Do Not Disturb | `Theme.notify*` |

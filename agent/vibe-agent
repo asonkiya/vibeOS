@@ -91,6 +91,8 @@ def run_claude(prompt):
         raise RuntimeError("Claude Code isn't installed here (claude.ai/install.sh), or isn't signed in.")
     cmd = [exe, "-p", "--output-format", "stream-json", "--verbose",
            "--permission-mode", "acceptEdits", "--allowedTools", TOOLS,
+           # The owner's settings and dock pins live outside the repo (shell/Config.qml).
+           "--add-dir", os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "vibeos"),
            "--append-system-prompt", SYSTEM]
     if os.path.exists(SESSION):
         cmd += ["--resume", open(SESSION).read().strip()]

@@ -3,13 +3,18 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 
-// The knobs. Values the owner changes in System Settings live in
-// settings.json (also fine to edit by hand, or ask the vibe agent); the
-// defaults are here. Edit and save either; the shell reloads.
+// The knobs. The defaults are here, in the repo; the owner's choices (System
+// Settings, Keep in Dock, the wheel's mode) live outside it, in
+// ~/.config/vibeos/ (`dir`), so updating the repo never resets them. Edit
+// either by hand, or ask the vibe agent; the shell picks changes up.
 Singleton {
   id: root
 
-  FileView { id: file; path: Qt.resolvedUrl("settings.json"); blockLoading: true; watchChanges: true; printErrors: false
+  // The owner's state: settings.json here, also layouts' dock.json.
+  readonly property string dir: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/vibeos"
+  Process { running: true; command: ["mkdir", "-p", root.dir] }
+
+  FileView { id: file; path: root.dir + "/settings.json"; blockLoading: true; watchChanges: true; printErrors: false
              onFileChanged: reload() }
   readonly property var prefs: { try { return JSON.parse(file.text()) || {}; } catch (e) { return {}; } }
   function pref(key, fallback) { return prefs[key] !== undefined ? prefs[key] : fallback; }
@@ -35,7 +40,7 @@ Singleton {
   // The desktop behind the windows: an image path (empty: a theme gradient).
   readonly property string wallpaper: pref("wallpaper", "/usr/share/omarchy/themes/catppuccin/backgrounds/2-waves.webp")
 
-  // The dock along the bottom. Its pinned apps are in layouts/dock.json.
+  // The dock along the bottom. Pinned apps: ~/.config/vibeos/dock.json, else layouts/dock.json.
   readonly property bool dock: pref("dock", true)
   readonly property int dockIcon: pref("dockIcon", 40)
   readonly property real dockMagnify: pref("dockMagnify", 1.5)      // 1: no magnification

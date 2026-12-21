@@ -5,7 +5,7 @@ import QtQuick
 import qs
 import qs.control
 
-// System Settings: the preferences in settings.json, with a sidebar of
+// System Settings: the preferences in ~/.config/vibeos/settings.json (Config), with a sidebar of
 // sections like macOS. Every change saves at once and shows live.
 LazyLoader {
   active: SystemState.settingsOpen

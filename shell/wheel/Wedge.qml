@@ -1,3 +1,4 @@
+import Quickshell
 import QtQuick
 import QtQuick.Shapes
 
@@ -15,6 +16,14 @@ Item {
   property bool lit: false
   property bool quiet: false
 
+  // An icon name or desktop file id, or the icon of the app an `open` item starts.
+  readonly property string iconSource: {
+    const name = item.icon || item.open || "";
+    if (!name) return "";
+    const e = DesktopEntries.byId(name);
+    return Quickshell.iconPath(e ? e.icon : name, true);
+  }
+  readonly property bool hasIcon: iconSource !== ""
   readonly property real rm: (r0 + r1) / 2
   readonly property real rad: (a - 90) * Math.PI / 180
   readonly property real px: cx + rm * Math.cos(rad)
@@ -48,20 +57,30 @@ Item {
     }
   }
 
-  // Key letter over a two-line label. Groups (sublayers) get an amber letter.
+  // [icon] / key letter / two-line label, like desk. Groups (sublayers) get an amber letter.
+  Image {
+    visible: w.hasIcon && !w.quiet
+    source: w.iconSource
+    width: WheelTheme.appIconPt; height: width
+    sourceSize { width: width * 2; height: height * 2 }
+    x: w.px - width / 2; y: w.py - WheelTheme.iconLift - height / 2 - 8
+    fillMode: Image.PreserveAspectFit
+    smooth: true; mipmap: true
+  }
   Text {
     id: key
-    width: w.textW; x: w.px - width / 2; y: w.py - (w.quiet ? height / 2 : height - 2)
+    width: w.textW; x: w.px - width / 2
+    y: w.quiet ? w.py - height / 2 : w.hasIcon ? w.py - height + 10 : w.py - height + 2
     horizontalAlignment: Text.AlignHCenter
     text: w.item.key
     color: w.lit || w.item.group ? WheelTheme.accent
          : Qt.rgba(1, 1, 1, w.quiet ? WheelTheme.quietKeyAlpha : WheelTheme.keyAlpha)
     font { family: WheelTheme.font; bold: true
-           pixelSize: w.quiet ? WheelTheme.quietKeyPt / WheelTheme.quietScale : WheelTheme.keyPt }
+           pixelSize: w.quiet ? WheelTheme.quietKeyPt / WheelTheme.quietScale : w.hasIcon ? WheelTheme.keyPtWithIcon : WheelTheme.keyPt }
   }
   Text {
     visible: !w.quiet
-    width: w.textW; x: w.px - width / 2; y: w.py + 2
+    width: w.textW; x: w.px - width / 2; y: w.py + (w.hasIcon ? 12 : 2)
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
     text: w.item.label.length > WheelTheme.labelMaxChars

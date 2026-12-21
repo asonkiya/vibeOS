@@ -25,12 +25,17 @@ Singleton {
   // Type
   readonly property string font: "DejaVu Sans"
   readonly property int keyPt: 24
+  readonly property int keyPtWithIcon: 22
   readonly property real keyAlpha: 0.90
   readonly property int labelPt: 13
   readonly property real labelAlpha: 0.62
   readonly property int labelMaxChars: 30
   readonly property int hubTitlePt: 20
   readonly property int hubModePt: 12
+
+  // Icons (app icons from desktop files, or freedesktop icon names)
+  readonly property int appIconPt: 54
+  readonly property real iconLift: 38       // icon centre this far above the wedge's middle
 
   // Lit wedge (the command that just fired)
   readonly property real litLift: 0.14
