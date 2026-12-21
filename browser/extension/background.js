@@ -50,17 +50,27 @@ async function setAllTabs() {
 
 // --- scripts --------------------------------------------------------------
 const US = () => chrome.userScripts;   // undefined until "Allow User Scripts" is on
+// The runtime reports to us with runtime.sendMessage, which the userScripts
+// world may use only once configured. The switch can be turned on while the
+// worker runs, so this is checked before each use, not once at start.
+let worldReady = false;
+async function ensureWorld() {
+  if (worldReady || !US()) return !!US();
+  try { await US().configureWorld({ messaging: true }); worldReady = true; } catch {}
+  return true;
+}
 const regId = surface => "vibeos-" + surface.replace(/[^a-z0-9.-]/gi, "_");
 const patterns = host => host === "*" ? ["*://*/*"] : [`*://${host}/*`, `*://*.${host}/*`];
 
 async function run(tabId, code, world = "USER_SCRIPT") {
+  await ensureWorld();
   const r = await US().execute({ target: { tabId }, js: [{ code: SHIM + code }], world, injectImmediately: true });
   return r && r[0] ? r[0].result : undefined;
 }
 
 async function setScript(surface, js, persist) {
   const host = surface.slice(4), id = regId(surface);
-  if (!US()) { console.warn("vibeOS: userScripts unavailable; turn on Allow User Scripts"); return; }
+  if (!(await ensureWorld())) { console.warn("vibeOS: userScripts unavailable; turn on Allow User Scripts"); return; }
   try { await US().unregister({ ids: [id] }); } catch {}
   if (persist) {
     await US().register([{ id, matches: patterns(host), js: [{ code: SHIM + js }],
@@ -153,13 +163,19 @@ function connect() {
   });
 }
 
+// Scripts that arrived while "Allow User Scripts" was off: apply them once it's on.
+let usSeen = !!US();
+setInterval(() => {
+  if (usSeen || !US()) return;
+  usSeen = true;
+  for (const [s, v] of scripts) setScript(s, v.js, v.persist);
+}, 3000);
+
 // A page loading drops what was inserted: put it back.
 chrome.tabs.onUpdated.addListener((id, change, tab) => {
   if (change.status === "loading") { applied.delete(id); setTab(tab); }
 });
 
-// Mods may message the background from the userScripts world.
-if (US()) US().configureWorld({ messaging: true }).catch(() => {});
 
 // Styles survive the bus being down (and the service worker restarting).
 chrome.storage.local.get("styles").then(({ styles: saved }) => {

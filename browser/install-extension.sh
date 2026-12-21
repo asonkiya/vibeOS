@@ -32,6 +32,9 @@ EOF
 d=$HOME/.config/google-chrome/NativeMessagingHosts; mkdir -p "$d"
 sed -e "s|/ABSOLUTE/PATH/TO/vibeOS|$repo|" -e "s|EXTENSION_ID|$id|" "$repo/bus/com.vibeos.bus.json" > "$d/com.vibeos.bus.json"
 
-printf '{\n  "ExtensionSettings": {\n    "%s": { "installation_mode": "force_installed", "update_url": "file://%s/updates.xml" }\n  }\n}\n' "$id" "$out" \
+# ExtensionInstallForcelist, not ExtensionSettings: Omarchy sets that one in
+# its own policy file, and Chrome doesn't merge a policy across files (ours
+# replaced it and uninstalled Omarchy's extensions).
+printf '{\n  "ExtensionInstallForcelist": ["%s;file://%s/updates.xml"]\n}\n' "$id" "$out" \
   | sudo tee /etc/opt/chrome/policies/managed/vibeos-extension.json >/dev/null
 echo "vibeOS extension $version: packed, policy written; restart Chrome (or chrome://policy -> Reload policies)"

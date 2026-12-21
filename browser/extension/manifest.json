@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "vibeOS",
-  "version": "0.2",
+  "version": "0.3",
   "description": "vibeOS's hand in the browser: styles, scripts and adapters pushed live from the desktop over the vibeOS bus.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqLD54vDXYipNQZonU2MRXlGVUsgfurc/NnNO3MVsyRhR+FoJGKvFWzPsnhIrH09KQ3eAQlWC5BUo4tG5o3SS+7brl/RbLAsYpdLLxIXGGaRisdDl3PZ7YOsOjQNq2i4c5sy4qYtyOqK8CLdWobi3oNPzEtimuZAs4u9MLEOU6KnNWzXNBDKAiQpKj7spMMb76UtWSw+4F4Zrj58UN3KSeIurQyRnDFvhX81PG01fo7Hykj9n0o/2zUMFVT3MKadSKVIkgOWjSqxV7/DNIG/P/D2aXKxbGP5WTJU550PdHNYyWSzd86d6n60m1CzKIOlgNRr7EMfnp1L9bDCZ/MGgfQIDAQAB",
   "permissions": [
