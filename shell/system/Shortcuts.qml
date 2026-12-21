@@ -21,7 +21,7 @@ LazyLoader {
 
     readonly property var groups: [
       ["Everyday", [["Super Space", "Spotlight search"], ["Super Tab", "Switch apps"], ["Super ↑", "Mission Control"], ["Super Shift V", "Clipboard history"], ["Super ,", "System Settings"], ["Super Return", "New terminal"],
-                    ["Super A", "Ask vibe to change the desktop"], ["Super /", "This sheet"]]],
+                    ["Super A", "Ask vibe to change the desktop"], ["Super Shift D", "Day / night (Super Ctrl D: automatic)"], ["Super /", "This sheet"]]],
       ["Windows", [["Super Q", "Close window"], ["Super M", "Minimize (the dock brings it back)"], ["Super F", "Full screen"], ["Super V", "Float / tile"],
                    ["Super Ctrl ← → ↑ ↓", "Snap to a half"], ["Super Ctrl U I J K", "Snap to a quarter"],
                    ["Super Ctrl F / C / R", "Fill, centre, restore"],

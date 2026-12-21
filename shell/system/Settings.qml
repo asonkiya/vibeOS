@@ -192,6 +192,10 @@ LazyLoader {
               label: "Look"; hint: "Mac: menu bar and Spotlight. Vibe: workspace pills and a search bar."
               Choice { options: [["Mac", "mac"], ["Vibe", "vibe"]]; value: Config.look; onPicked: v => Config.set("look", v) }
             }
+            Row2 {
+              label: "Appearance"; hint: "Automatic follows the time of day. Day or Night stays put."
+              Choice { options: [["Automatic", "auto"], ["Day", "day"], ["Night", "night"]]; value: Config.appearance; onPicked: v => Config.set("appearance", v) }
+            }
             Repeater {
               model: [["Top left", "topLeft"], ["Top right", "topRight"], ["Bottom left", "bottomLeft"], ["Bottom right", "bottomRight"]]
               Row2 {

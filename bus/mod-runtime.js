@@ -44,11 +44,11 @@
   //   style    false: leave the site's own look
   const READER_CSS = `
     .vibeos-read { max-width: 40em !important; margin: 0 auto !important; padding: 1.5em 2em !important; border-radius: 10px !important;
-      font: 17px/1.7 Charter, "Iowan Old Style", "Noto Serif", Georgia, serif !important;
-      color: #d9d9de !important; background: #161618 !important; text-align: left !important; }
+      font: 17px/1.75 var(--vibe-reading) !important;
+      color: var(--vibe-text) !important; background: var(--vibe-base) !important; text-align: left !important; }
     .vibeos-read * { font: inherit !important; color: inherit !important; background: transparent !important; }
     .vibeos-read p { margin: 0 0 .9em !important; }
-    html.vibeos-reading, html.vibeos-reading body { background: #161618 !important; }`;
+    html.vibeos-reading, html.vibeos-reading body { background: var(--vibe-mantle) !important; }`;
   function pick(o, fallback) {
     if (typeof o === "function") return o();
     if (typeof o === "string") return document.querySelector(o);
@@ -88,7 +88,7 @@
       // layer beat any !important stylesheet of ours.
       const paint = (e, on) => {
         e.classList.toggle("vibeos-read", on);
-        for (const [k, v] of [["color", "#d9d9de"], ["background", "#161618"]])
+        for (const [k, v] of [["color", "var(--vibe-text)"], ["background", "var(--vibe-base)"]])
           on ? e.style.setProperty(k, v, "important") : e.style.removeProperty(k);
       };
       if (el && el !== want) paint(el, false);
@@ -146,19 +146,10 @@
   //   chat      the open conversation's name; composer  the message box
   //   when      is this page a conversation app? (default: always)
   //   look      false: leave the app's own look (the shared one is below)
-  // The shared chat look: one palette for every chat app, the shell's own
-  // (shell/Theme.qml: keep the two in step). Each app's mods/<host>.css maps
-  // its colour variables onto these, under html.vibeos-chat, so `look` (or
-  // look: false) turns it off and the app's own look comes back.
-  const CHAT_CSS = `
-    html.vibeos-chat {
-      --vibe-crust: #11111b; --vibe-mantle: #181825; --vibe-base: #1e1e2e;
-      --vibe-surface: #313244; --vibe-overlay: #45475a; --vibe-hover: rgba(205, 214, 244, .06);
-      --vibe-text: #cdd6f4; --vibe-subtext: #a6adc8; --vibe-muted: #7f849c;
-      --vibe-accent: #89b4fa; --vibe-accent-soft: rgba(137, 180, 250, .16); --vibe-on-accent: #11111b;
-      --vibe-in: #313244; --vibe-out: #2b3b5c; --vibe-line: rgba(205, 214, 244, .08);
-      --vibe-radius: 10px; --vibe-font: "Adwaita Sans", Inter, system-ui, sans-serif;
-    }`;
+  // The shared chat look: each app's mods/<host>.css maps its colour
+  // variables onto the palette (--vibe-*, on every page from shell/tokens.json
+  // by bus/vibeos-mods), under html.vibeos-chat, so `look` (or look: false)
+  // turns it off and the app's own look comes back.
   function chatAdapter(o, onCleanup) {
     const all = sel => typeof sel === "function" ? [...sel()] : [...document.querySelectorAll(sel)];
     const inside = (el, opt, fallback) => {
@@ -191,19 +182,14 @@
       return name(r);
     }
     const styled = () => o.look !== false && localStorage.getItem("vibeos-chat-look") !== "off";
-    const css = document.createElement("style");
-    css.textContent = CHAT_CSS;
-    const restyle = () => {
-      document.documentElement.classList.toggle("vibeos-chat", styled());
-      if (!css.isConnected) (document.head || document.documentElement).appendChild(css);
-    };
+    const restyle = () => document.documentElement.classList.toggle("vibeos-chat", styled());
     restyle();
     // Apps that own <html>'s classes (Discord) wipe ours: put it back.
     const keep = new MutationObserver(() => {
       if (styled() !== document.documentElement.classList.contains("vibeos-chat")) restyle();
     });
     keep.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    onCleanup(() => { keep.disconnect(); document.documentElement.classList.remove("vibeos-chat"); css.remove(); });
+    onCleanup(() => { keep.disconnect(); document.documentElement.classList.remove("vibeos-chat"); });
     return {
       kind: "chat",
       active: o.when,

@@ -13,12 +13,13 @@ app:* (every page and window), before any mod. Answers "style-sync" (a host
 connecting) with everything. Started with the bus by
 compositor/restart-shell.sh; needs inotifywait.
 """
-import asyncio, json, os, sys
+import re, asyncio, json, os, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.join(REPO, "mods")
 DIRS = {ROOT: "web:", os.path.join(ROOT, "app"): "app:"}
 RUNTIME = os.path.join(REPO, "bus", "mod-runtime.js")
+TOKENS = os.path.join(REPO, "shell", "tokens.json")
 
 def sock_path():
     base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
@@ -67,8 +68,25 @@ def message(d, f):
         return {"v": 0, "type": "script", "surface": surface, "js": wrap(surface, text), "persist": True}
     return None
 
+def tokens_js():
+    """The palette (shell/tokens.json) as --vibe-* variables on every page:
+    night by default, day when the system colour scheme is light (the shell
+    sets it). Runs again whenever the tokens change, replacing the old sheet."""
+    try: t = json.loads(read(TOKENS) or "{}")
+    except ValueError: t = {}
+    kebab = lambda k: re.sub(r"[A-Z]", lambda m: "-" + m.group(0).lower(), k)
+    block = lambda p: "".join(f"--vibe-{kebab(k)}:{v};" for k, v in (p or {}).items() if isinstance(v, str))
+    f = t.get("fonts", {})
+    css = (":root{" + block(t.get("night")) + f"--vibe-radius:{t.get('radius', 10)}px;"
+           + f"--vibe-font:\"{f.get('ui', 'sans-serif')}\",system-ui,sans-serif;"
+           + f"--vibe-reading:\"{f.get('reading', 'serif')}\",Charter,Georgia,serif;" + "}"
+           + "@media (prefers-color-scheme: light){:root{" + block(t.get("day")) + "}}")
+    return ("(() => { let s = document.getElementById('vibeos-tokens');"
+            " if (!s) { s = document.createElement('style'); s.id = 'vibeos-tokens'; (document.head || document.documentElement).appendChild(s); }"
+            f" s.textContent = {json.dumps(css)}; }})();\n")
+
 def runtime():
-    js = read(RUNTIME) or ""
+    js = tokens_js() + (read(RUNTIME) or "")
     return [{"v": 0, "type": "script", "surface": p + "*", "js": js, "persist": True} for p in ("web:", "app:")]
 
 def current():
@@ -110,10 +128,13 @@ async def main():
             for d in DIRS: os.makedirs(d, exist_ok=True)
             p = await asyncio.create_subprocess_exec(
                 "inotifywait", "-mq", "-e", "close_write,moved_to,create,delete,moved_from,delete_self,move_self",
-                "--format", "%w|%e|%f", *DIRS, os.path.dirname(RUNTIME), stdout=asyncio.subprocess.PIPE)
+                "--format", "%w|%e|%f", *DIRS, os.path.dirname(RUNTIME), os.path.dirname(TOKENS), stdout=asyncio.subprocess.PIPE)
             while line := await p.stdout.readline():
                 d, events, f = line.decode().rstrip("\n").split("|", 2)
                 d = d.rstrip("/")
+                if d == os.path.dirname(TOKENS):    # shell/: only the palette matters
+                    if f == os.path.basename(TOKENS) and "DELETE" not in events: await send(runtime())
+                    continue
                 if d == os.path.dirname(RUNTIME):   # bus/: only the runtime matters
                     if f == os.path.basename(RUNTIME) and "DELETE" not in events: await send(runtime())
                     continue

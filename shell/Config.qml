@@ -37,8 +37,13 @@ Singleton {
   // "spotlight": no field in the bar; the launcher floats mid-screen.
   readonly property string launcherMode: look === "mac" ? "spotlight" : "bar"
 
-  // The desktop behind the windows: an image path (empty: a theme gradient).
-  readonly property string wallpaper: pref("wallpaper", "/usr/share/omarchy/themes/catppuccin/backgrounds/2-waves.webp")
+  // The desktop behind the windows: an image path (empty: the theme's own
+  // sky, which follows day and night).
+  readonly property string wallpaper: pref("wallpaper", "")
+
+  // "auto": the day look by day, the night look by night (hours in
+  // tokens.json). "day" / "night": stay there.
+  readonly property string appearance: pref("appearance", "auto")
 
   // The dock along the bottom. Pinned apps: ~/.config/vibeos/dock.json, else layouts/dock.json.
   readonly property bool dock: pref("dock", true)

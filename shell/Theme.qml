@@ -1,18 +1,48 @@
 pragma Singleton
 import Quickshell
+import Quickshell.Io
 import QtQuick
 
 Singleton {
-  readonly property color base: "#1e1e2e"
-  readonly property color surface: "#313244"
-  readonly property color overlay: "#45475a"
-  readonly property color text: "#cdd6f4"
-  readonly property color subtext: "#a6adc8"
-  readonly property color accent: "#89b4fa"
-  readonly property color urgent: "#f38ba8"
+  id: root
+  // The palette: shell/tokens.json, "day" or "night" by the clock
+  // (Config "appearance": "auto", or fixed "day" / "night"). GTK apps, Chrome
+  // and web pages follow through the system colour scheme, set below.
+  FileView { id: tok; path: Qt.resolvedUrl("tokens.json"); blockLoading: true; watchChanges: true; onFileChanged: reload() }
+  readonly property var tokens: { try { return JSON.parse(tok.text()) || {}; } catch (e) { return {}; } }
+  readonly property string appearance: Config.pref("appearance", "auto")
+  SystemClock { id: clock; precision: SystemClock.Minutes }
+  readonly property bool day: appearance === "day"
+      || (appearance === "auto" && clock.hours >= (tokens.dayStart ?? 7) && clock.hours < (tokens.nightStart ?? 18))
+  readonly property var palette: (day ? tokens.day : tokens.night) || ({})
+  onDayChanged: scheme()
+  Component.onCompleted: scheme()
+  function scheme(): void {
+    Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", day ? "prefer-light" : "prefer-dark"]);
+  }
+  IpcHandler {
+    target: "appearance"
+    function set(mode: string): void { if (["auto", "day", "night"].includes(mode)) Config.set("appearance", mode); }
+    // Day <-> night by hand (which also stops the cycling); "auto" resumes it.
+    function toggle(): void { Config.set("appearance", root.day ? "night" : "day"); }
+    function auto(): void { Config.set("appearance", "auto"); }
+    function state(): string { return JSON.stringify({ appearance: root.appearance, day: root.day }); }
+  }
+
+  readonly property color crust: palette.crust ?? "#090e26"
+  readonly property color mantle: palette.mantle ?? "#10173a"
+  readonly property color base: palette.base ?? "#161e3e"
+  readonly property color surface: palette.surface ?? "#232c56"
+  readonly property color overlay: palette.overlay ?? "#38406e"
+  readonly property color text: palette.text ?? "#f3ead9"
+  readonly property color subtext: palette.subtext ?? "#b4bbd6"
+  readonly property color accent: palette.accent ?? "#e0a765"
+  readonly property color onAccent: palette.onAccent ?? "#2b1a08"
+  readonly property color link: palette.link ?? "#9dc0ff"
+  readonly property color urgent: palette.urgent ?? "#ff8f8f"
 
   readonly property string font: "JetBrains Mono"
-  readonly property string uiFont: "Adwaita Sans"            // menu bar, search, dock labels
+  readonly property string uiFont: tokens.fonts?.ui ?? "Adwaita Sans"            // menu bar, search, dock labels
   readonly property string textFont: Config.look === "mac" ? uiFont : font
   readonly property int fontSize: 12              // small and dense: the owner prefers it
   readonly property int barHeight: Config.look === "mac" ? 24 : 30

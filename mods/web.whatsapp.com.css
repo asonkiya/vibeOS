@@ -31,7 +31,7 @@ html.vibeos-chat, html.vibeos-chat * {
   --WDS-content-action-default: var(--vibe-text) !important;
   --WDS-content-deemphasized: var(--vibe-subtext) !important;
   --WDS-content-disabled: var(--vibe-overlay) !important;
-  --WDS-content-read: var(--vibe-accent) !important;
+  --WDS-content-read: var(--vibe-link) !important;
   --primary: var(--vibe-text) !important;
   --primary-strong: var(--vibe-text) !important;
   --primary-stronger: var(--vibe-text) !important;
@@ -43,7 +43,7 @@ html.vibeos-chat, html.vibeos-chat * {
   --WDS-accent-deemphasized: var(--vibe-accent-soft) !important;
   --WDS-accent-emphasized: var(--vibe-accent) !important;
   --WDS-content-action-emphasized: var(--vibe-accent) !important;
-  --WDS-content-external-link: var(--vibe-accent) !important;
+  --WDS-content-external-link: var(--vibe-link) !important;
   --WDS-content-on-accent: var(--vibe-on-accent) !important;
   --chat-bubble-border-radius: var(--vibe-radius) !important;
 }

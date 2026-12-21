@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Write what can't read shell/tokens.json live: the two wallpapers
+(shell/layouts/wallpaper-{day,night}.svg) and the palette block of
+compositor/gtk.css (GTK apps read it when they start; light and dark are both
+in it, and they switch with the system colour scheme). Run after editing
+tokens.json. The shell and web pages read the tokens themselves."""
+import json, os, random, re
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+T = json.load(open(os.path.join(REPO, "shell", "tokens.json")))
+W, H, DECK = 1600, 1000, 132
+
+def wallpaper(mode):
+    p, night = T[mode], mode == "night"
+    sky, wood = p["sky"], p["wood"]
+    stops = "".join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in zip((0, .32, .62, .83, 1), sky))
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid slice">',
+           '<defs>',
+           f'<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">{stops}</linearGradient>',
+           f'<linearGradient id="deck" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{wood[0]}"/><stop offset=".55" stop-color="{wood[1]}"/><stop offset="1" stop-color="{wood[2]}"/></linearGradient>',
+           f'<linearGradient id="rail" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{wood[0]}"/><stop offset="1" stop-color="{wood[1]}"/></linearGradient>',
+           '<radialGradient id="sun"><stop offset="0" stop-color="#fffbe2"/><stop offset=".16" stop-color="#ffeeaa" stop-opacity=".7"/><stop offset=".42" stop-color="#ffe8a0" stop-opacity=".22"/><stop offset=".7" stop-color="#ffe8a0" stop-opacity="0"/></radialGradient>',
+           '<radialGradient id="moon"><stop offset="0" stop-color="#fff4c8" stop-opacity=".3"/><stop offset=".4" stop-color="#fff4c8" stop-opacity=".09"/><stop offset=".7" stop-color="#fff4c8" stop-opacity="0"/></radialGradient>',
+           '<radialGradient id="cloud"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".55" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>',
+           '<radialGradient id="lamp"><stop offset="0" stop-color="#ffbe6e" stop-opacity=".42"/><stop offset=".5" stop-color="#ffbe6e" stop-opacity=".16"/><stop offset="1" stop-color="#ffbe6e" stop-opacity="0"/></radialGradient>',
+           f'<radialGradient id="haze"><stop offset="0" stop-color="{sky[3]}" stop-opacity=".55"/><stop offset="1" stop-color="{sky[3]}" stop-opacity="0"/></radialGradient>',
+           '</defs>',
+           f'<rect width="{W}" height="{H}" fill="url(#sky)"/>']
+    if night:
+        r = random.Random(7)
+        for _ in range(150):
+            x, y = r.uniform(0, W), r.uniform(0, H - DECK - 40) ** 1.0
+            fade = 1 - (y / (H - DECK)) * .7            # fewer and fainter toward the horizon
+            if r.random() > fade: continue
+            c = r.choice(["#ffffff", "#ffffff", "#cfd8ff", "#ffecaa"])
+            out.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{r.choice([.7, .9, 1.1, 1.6]):.1f}" fill="{c}" opacity="{r.uniform(.45, .95) * fade:.2f}"/>')
+        out.append(f'<circle cx="{W - 330}" cy="120" r="170" fill="url(#moon)"/>')
+        out.append(f'<path d="M {W - 352} 86 a 38 38 0 1 0 44 60 a 30 30 0 1 1 -44 -60 z" fill="#fdf2c4"/>')
+    else:
+        out.append(f'<circle cx="{W - 300}" cy="200" r="300" fill="url(#sun)"/>')
+        for cx, cy, rx, ry, o in ((250, 150, 230, 46, 1), (770, 60, 260, 30, .7), (1250, 690, 300, 38, .75), (160, 660, 270, 42, .8)):
+            out.append(f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="url(#cloud)" opacity="{o}"/>')
+    out.append(f'<ellipse cx="{W / 2}" cy="{H - DECK - 10}" rx="{W * .6}" ry="110" fill="url(#haze)"/>')
+    # The timber deck the dock sits on: planks, a rail along its top edge.
+    top = H - DECK
+    out.append(f'<rect y="{top}" width="{W}" height="{DECK}" fill="url(#deck)"/>')
+    r = random.Random(3)
+    for x in range(0, W, 13):                          # grain
+        out.append(f'<rect x="{x + r.uniform(0, 9):.0f}" y="{top}" width="1" height="{DECK}" fill="#3c1e08" opacity="{r.uniform(.03, .09):.2f}"/>')
+    for x in range(200, W, 200):                       # plank gaps
+        out.append(f'<rect x="{x}" y="{top}" width="2" height="{DECK}" fill="#1e0f04" opacity="{".5" if night else ".32"}"/>')
+    out.append(f'<rect y="{top - 10}" width="{W}" height="10" fill="url(#rail)"/>')
+    out.append(f'<rect y="{top}" width="{W}" height="5" fill="#000" opacity=".16"/>')
+    if night:
+        out.append(f'<ellipse cx="{W / 2}" cy="{H}" rx="620" ry="{DECK}" fill="url(#lamp)"/>')
+    out.append('</svg>')
+    path = os.path.join(REPO, "shell", "layouts", f"wallpaper-{mode}.svg")
+    open(path, "w").write("\n".join(out) + "\n")
+    return path
+
+def gtk():
+    def block(p, glass):
+        v = {"window-bg-color": p["mantle"], "window-fg-color": p["text"], "view-bg-color": p["base"], "view-fg-color": p["text"],
+             "headerbar-bg-color": p["mantle"], "headerbar-fg-color": p["text"], "headerbar-backdrop-color": p["mantle"],
+             "headerbar-border-color": p["text"], "headerbar-shade-color": "transparent",
+             "sidebar-bg-color": p["crust"], "sidebar-fg-color": p["text"], "sidebar-backdrop-color": p["crust"],
+             "secondary-sidebar-bg-color": p["mantle"], "secondary-sidebar-fg-color": p["text"],
+             "card-bg-color": glass, "card-fg-color": p["text"], "dialog-bg-color": p["mantle"], "dialog-fg-color": p["text"],
+             "popover-bg-color": p["base"], "popover-fg-color": p["text"], "overview-bg-color": p["crust"],
+             "accent-bg-color": p["accent"], "accent-fg-color": p["onAccent"], "accent-color": p["accent"],
+             "destructive-bg-color": p["urgent"], "destructive-color": p["urgent"]}
+        return "".join(f"\n    --{k}: {c};" for k, c in v.items())
+    d, n = T["day"], T["night"]
+    css = f"""/* vibeOS palette: generated by design/apply from shell/tokens.json. */
+:root {{{block(d, "rgba(255,255,255,.7)")}
+}}
+@media (prefers-color-scheme: dark) {{
+  :root {{{block(n, "rgba(255,255,255,.06)").replace(chr(10) + "    ", chr(10) + "      ")}
+  }}
+}}
+window, popover, tooltip {{ font-family: "{T["fonts"]["ui"]}", "Adwaita Sans", sans-serif; }}
+link, link:visited {{ color: {d["link"]}; }}
+@media (prefers-color-scheme: dark) {{ link, link:visited {{ color: {n["link"]}; }} }}
+/* end vibeOS palette */
+"""
+    path = os.path.join(REPO, "compositor", "gtk.css")
+    s = open(path).read()
+    s = re.sub(r"/\* vibeOS palette:.*?/\* end vibeOS palette \*/\n", "", s, flags=re.S).rstrip("\n") + "\n\n" + css
+    open(path, "w").write(s)
+    return path
+
+if __name__ == "__main__":
+    for f in (wallpaper("day"), wallpaper("night"), gtk()):
+        print("wrote", os.path.relpath(f, REPO))

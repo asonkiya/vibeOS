@@ -3,12 +3,14 @@ import Quickshell.Wayland
 import QtQuick
 import qs
 
-// The desktop background on every screen: Config.wallpaper, or a gradient in
-// the theme's colours when that's empty or won't load.
+// The desktop background on every screen: the theme's own sky and timber
+// (wallpaper-day.svg / wallpaper-night.svg, drawn by design/apply from the
+// palette, cross-fading with Theme.day), or Config.wallpaper when one is set.
 Variants {
   model: Quickshell.screens
 
   PanelWindow {
+    id: win
     required property var modelData
     screen: modelData
     anchors { top: true; bottom: true; left: true; right: true }
@@ -17,12 +19,16 @@ Variants {
     WlrLayershell.namespace: "vibeos-wallpaper"
     color: Theme.base
 
-    Rectangle {
-      anchors.fill: parent
-      gradient: Gradient {
-        orientation: Gradient.Vertical
-        GradientStop { position: 0; color: Theme.base }
-        GradientStop { position: 1; color: Qt.darker(Theme.surface, 1.2) }
+    Repeater {
+      model: ["night", "day"]
+      Image {
+        required property string modelData
+        anchors.fill: parent
+        source: Qt.resolvedUrl("wallpaper-" + modelData + ".svg")
+        sourceSize: Qt.size(win.width, win.height)
+        fillMode: Image.PreserveAspectCrop
+        opacity: modelData === "night" || Theme.day ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 1200; easing.type: Easing.InOutQuad } }
       }
     }
     Image {
