@@ -40,6 +40,8 @@ Singleton {
       const e = Apps.entry(t.appId);
       return (e && e.id === s.surface.slice(4)) || t.appId === s.surface.slice(4);
     }
+    // A tmux session: apps/vibeos-tmux knows whether its terminal is in front.
+    if (s.surface.startsWith("tmux:")) return !!s.focused;
     return false;
   }
 

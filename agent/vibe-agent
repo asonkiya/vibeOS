@@ -39,7 +39,8 @@ a page before writing its mod, `bin/vibe do ID ACTION` to try an action. `bin/vi
 transcript` gives a video's text, `bin/vibe do <reading site> text` a chapter's. Reading sites:
 `vibeos.chapter({...})` in a mod (see mods/novellunar.com.js). Native apps (GTK, Qt, LibreOffice)
 are surfaces too (apps/vibeos-native): `bin/vibe do <app id> tree` lists their controls, then
-`click name=...`, `type text=... name=...`, `key keys=ctrl+s`, `text`. `bin/vibe activity [hours]` shows
+`click name=...`, `type text=... name=...`, `key keys=ctrl+s`, `text`. tmux sessions too
+(apps/vibeos-tmux, the session name as ID): `read`, `run command=... wait=3`, `keys keys=C-c`, `panes`. `bin/vibe activity [hours]` shows
 what the owner had in front of them (personal data: use it only when they ask about it).
 Finish with one or two plain sentences saying what changed."""
 

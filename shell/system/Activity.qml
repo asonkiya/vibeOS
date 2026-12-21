@@ -64,10 +64,12 @@ Singleton {
     onFileChanged: reload()
   }
   // The bus surface showing this window's page: a page whose own title the
-  // window title starts with (no guessing, unlike Bus.focused).
+  // window title starts with (no guessing, unlike Bus.focused), or the tmux
+  // session a terminal in front shows (apps/vibeos-tmux checks the process).
   function surfaceOf(t: string): string {
     const id = Object.keys(Bus.surfaces).find(i => {
       const s = Bus.surfaces[i], r = Bus.records[i];
+      if (s.surface && s.surface.startsWith("tmux:")) return !!s.focused;
       return s.surface && r && r.title && t.startsWith(r.title) && Bus.ownsActiveWindow(s);
     });
     return id ? Bus.surfaces[id].surface : "";

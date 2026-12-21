@@ -162,5 +162,76 @@
         "menu": false
       }
     }
+  },
+  "terminal": {
+    "title": "Terminal",
+    "actions": {
+      "next": {
+        "key": "N",
+        "code": "n",
+        "label": "Next window"
+      },
+      "prev": {
+        "key": "P",
+        "code": "p",
+        "label": "Previous window"
+      },
+      "new": {
+        "key": "T",
+        "code": "t",
+        "label": "New window"
+      },
+      "split": {
+        "key": "D",
+        "code": "d",
+        "label": "Split pane"
+      },
+      "zoom": {
+        "key": "Z",
+        "code": "z",
+        "label": "Zoom pane"
+      },
+      "interrupt": {
+        "key": "C",
+        "code": "c",
+        "label": "Interrupt (Ctrl+C)"
+      },
+      "read": {
+        "key": "R",
+        "code": "r",
+        "label": "Pane output (for vibe)",
+        "menu": false
+      },
+      "run": {
+        "key": "X",
+        "code": "x",
+        "label": "Run a command",
+        "menu": false
+      },
+      "type": {
+        "key": "Y",
+        "code": "y",
+        "label": "Type text",
+        "menu": false
+      },
+      "keys": {
+        "key": "K",
+        "code": "k",
+        "label": "Send keys",
+        "menu": false
+      },
+      "panes": {
+        "key": "L",
+        "code": "l",
+        "label": "List panes",
+        "menu": false
+      },
+      "window": {
+        "key": "W",
+        "code": "w",
+        "label": "Go to window",
+        "menu": false
+      }
+    }
   }
 }

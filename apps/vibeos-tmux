@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""tmux sessions on the vibeOS bus.
+
+Every tmux session is a bus surface: id "tmux-<session>", surface
+"tmux:<session>", kind "terminal", record {title, session, window, windows,
+command, cwd, clients, focused}. "focused" means a terminal showing the
+session is the window in front, so the wheel's Page layer and the app menu
+offer its actions there. Actions work on the session's active pane unless
+given {pane: "window.pane"} (tmux's own target syntax, e.g. "2" or "2.1"):
+
+  read  {lines, pane}           the pane's last lines (default 100), as text
+  run   {command, wait, pane}   type a command and Enter, then wait for the
+                                output to settle (up to `wait` s, default 3)
+                                and return what it printed
+  type  {text, pane}            type text, no Enter
+  keys  {keys, pane}            tmux key names: "C-c", "Up Enter", "q"
+  panes {}                      every window and pane: command, path, size
+  window {to}                   go to a window by index or name
+  next / prev / new / split / zoom / interrupt   for the wheel and menus
+
+So `vibe do vibeos run '{"command":"git status"}'` or `vibe do vibeos read`.
+Everything stays local: it only talks to the tmux server and the bus.
+Started with the bus by compositor/restart-shell.sh.
+"""
+import fcntl, json, os, selectors, socket, subprocess, sys, time
+
+POLL = 1.0
+FMT_SESSION = "#{session_name}\t#{session_attached}\t#{window_index}\t#{window_name}\t#{pane_current_command}\t#{pane_current_path}"
+FMT_WINDOW = "#{window_index}\t#{window_name}\t#{window_active}"
+
+def sock_path():
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return os.path.join(base, "vibeos", "bus.sock")
+
+def tmux(*args, check=False):
+    r = subprocess.run(["tmux", *args], capture_output=True, text=True, timeout=3)
+    if check and r.returncode:
+        raise RuntimeError(r.stderr.strip() or f"tmux {args[0]} failed")
+    return r.stdout
+
+def rows(out):
+    return [l.split("\t") for l in out.splitlines() if l]
+
+def parent(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return int(f.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+def under(pid, top):
+    for _ in range(64):
+        if pid == top: return True
+        if pid <= 1: return False
+        pid = parent(pid)
+    return False
+
+def front_pid():
+    try:
+        out = subprocess.run(["hyprctl", "-j", "activewindow"], capture_output=True, text=True, timeout=2).stdout
+        return json.loads(out or "{}").get("pid", 0)
+    except Exception:
+        return 0
+
+def front_session():
+    """The session a terminal in front shows: a tmux client running under the
+    front window's process. One terminal process can own several windows
+    (Ghostty), so among its clients prefer the one tmux says has focus."""
+    pid = front_pid()
+    if not pid: return None
+    mine = [(s, "focused" in f.split(",")) for c, s, f in
+            rows(tmux("list-clients", "-F", "#{client_pid}\t#{client_session}\t#{client_flags}"))
+            if under(int(c), pid)]
+    return next((s for s, f in mine if f), mine[0][0] if mine else None)
+
+class Session:
+    ACTIONS = ["read", "run", "type", "keys", "panes", "window", "next", "prev", "new", "split", "zoom", "interrupt"]
+
+    def __init__(self, name):
+        self.name = name
+        self.id = "tmux-" + name
+        self.sent = {}
+
+    def t(self, pane=None):
+        """A tmux target in this session: its active pane, or "window.pane"."""
+        return f"={self.name}:" + (str(pane) if pane is not None else "")
+
+    def record(self, row, focused):
+        _, attached, wi, wn, cmd, cwd = row
+        wins = [f"{i}:{n}" + ("*" if a == "1" else "") for i, n, a in rows(tmux("list-windows", "-t", f"={self.name}", "-F", FMT_WINDOW))]
+        return {"title": f"{self.name}: {wn}", "session": self.name, "window": f"{wi}:{wn}", "windows": wins,
+                "command": cmd, "cwd": cwd.replace(os.path.expanduser("~"), "~", 1), "clients": int(attached or 0),
+                "focused": focused}
+
+    def capture(self, pane, start):
+        out = tmux("capture-pane", "-p", "-J", "-t", self.t(pane), "-S", str(start), check=True)
+        return out.rstrip("\n").split("\n")
+
+    def where(self, pane):
+        """Absolute line of the cursor: history above plus the cursor's row."""
+        h, y = tmux("display-message", "-p", "-t", self.t(pane), "#{history_size}\t#{cursor_y}", check=True).strip().split("\t")
+        return int(h) + int(y)
+
+    def read(self, lines=100, pane=None):
+        out = self.capture(pane, -int(lines))
+        while out and not out[-1].strip(): out.pop()
+        return "\n".join(out[-int(lines):])
+
+    def type(self, text="", pane=None):
+        tmux("send-keys", "-t", self.t(pane), "-l", str(text), check=True)
+
+    def keys(self, keys="Enter", pane=None):
+        tmux("send-keys", "-t", self.t(pane), *str(keys).split(), check=True)
+
+    def run(self, command="", wait=3, pane=None):
+        if not str(command).strip(): raise ValueError("no command")
+        mode = tmux("display-message", "-p", "-t", self.t(pane), "#{pane_in_mode}").strip()
+        if mode == "1": tmux("send-keys", "-t", self.t(pane), "-X", "cancel")   # leave copy mode
+        start = self.where(pane)
+        shell = tmux("display-message", "-p", "-t", self.t(pane), "#{pane_current_command}").strip()
+        self.type(command, pane); self.keys("Enter", pane)
+        # Done when the shell is back in front and the output has stopped
+        # changing for half a second (or at `wait`: then it's still running).
+        last, still, end = None, 0, time.time() + float(wait)
+        while time.time() < end:
+            time.sleep(0.15)
+            h, cmd = tmux("display-message", "-p", "-t", self.t(pane), "#{history_size}\t#{pane_current_command}").strip().split("\t")
+            out = self.capture(pane, start - int(h))
+            if out == last and cmd == shell:
+                still += 1
+                if still >= 3: break
+            else:
+                last, still = out, 0
+        # The first line is the prompt with the command; drop it, and the new
+        # prompt at the end (the same text, without the command).
+        out = last or []
+        running = cmd != shell
+        prompt = out[0].split(str(command).split()[0])[0].strip() if out else ""
+        out = out[1:]
+        while out and (not out[-1].strip() or (prompt and out[-1].strip() == prompt)): out.pop()
+        return "\n".join(out + ([f"[still running: {cmd}; `read` for more]"] if running else []))
+
+    def panes(self):
+        f = "#{window_index}.#{pane_index}\t#{window_name}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_width}x#{pane_height}\t#{?pane_active,active,}"
+        return "\n".join(" ".join(r).strip() for r in rows(tmux("list-panes", "-s", "-t", f"={self.name}", "-F", f)))
+
+    def window(self, to=None):
+        if to is None: raise ValueError("window needs {to: index or name}")
+        tmux("select-window", "-t", self.t(to), check=True)
+    def next(self): tmux("next-window", "-t", f"={self.name}", check=True)
+    def prev(self): tmux("previous-window", "-t", f"={self.name}", check=True)
+    def new(self, name=None, command=None):
+        cwd = tmux("display-message", "-p", "-t", self.t(), "#{pane_current_path}").strip()
+        tmux("new-window", "-t", f"={self.name}:", "-c", cwd or os.path.expanduser("~"),
+             *(["-n", name] if name else []), *([command] if command else []), check=True)
+    def split(self, side=False):
+        cwd = tmux("display-message", "-p", "-t", self.t(), "#{pane_current_path}").strip()
+        tmux("split-window", "-h" if side else "-v", "-t", self.t(), "-c", cwd or os.path.expanduser("~"), check=True)
+    def zoom(self): tmux("resize-pane", "-Z", "-t", self.t(), check=True)
+    def interrupt(self): self.keys("C-c")
+
+class Daemon:
+    def __init__(self):
+        self.sessions = {}     # name -> Session
+        self.sock = None
+        self.buf = b""
+
+    def send(self, msg):
+        if not self.sock: return
+        try: self.sock.sendall((json.dumps(dict(msg, v=0)) + "\n").encode())
+        except OSError: self.sock = None
+
+    def connect(self):
+        try:
+            s = socket.socket(socket.AF_UNIX); s.connect(sock_path()); s.setblocking(False)
+            self.sock = s
+            for x in self.sessions.values(): x.sent = {}
+        except OSError:
+            self.sock = None
+
+    def scan(self):
+        live = {r[0]: r for r in rows(tmux("list-sessions", "-F", FMT_SESSION)) if len(r) == 6}
+        for name in set(self.sessions) - set(live):
+            self.send({"type": "gone", "id": self.sessions.pop(name).id})
+        front = front_session() if live else None
+        for name, row in live.items():
+            s = self.sessions.setdefault(name, Session(name))
+            try: rec = s.record(row, name == front)
+            except Exception: continue
+            ann = {"type": "announce", "surface": "tmux:" + name, "kind": "terminal", "id": s.id,
+                   "actions": Session.ACTIONS, "focused": name == front}
+            r = {"type": "record", "id": s.id, "kind": "terminal", "record": rec}
+            for k, m in (("announce", ann), ("record", r)):
+                j = json.dumps(m, sort_keys=True)
+                if s.sent.get(k) != j:
+                    s.sent[k] = j; self.send(m)
+
+    def target(self, ref):
+        for s in self.sessions.values():
+            if ref in (s.id, "tmux:" + s.name): return s
+        return None
+
+    def handle(self, m):
+        if m.get("type") != "invoke" or not isinstance(m.get("id"), str): return
+        s = self.target(m["id"])
+        if not s: return               # someone else's surface
+        action, args = m.get("action"), m.get("args") or {}
+        reply = {"type": "result", "id": s.id, "action": action, "req": m.get("req")}
+        try:
+            if action not in Session.ACTIONS: raise ValueError(f'no action "{action}"')
+            reply.update(ok=True, value=getattr(s, action)(**args))
+        except Exception as e:
+            reply.update(ok=False, error=str(e))
+        self.send(reply)
+        s.sent.pop("record", None)     # report what the action changed
+
+    def run(self):
+        sel = selectors.DefaultSelector()
+        last = 0
+        while True:
+            if not self.sock:
+                self.connect()
+                if self.sock: sel.register(self.sock, selectors.EVENT_READ)
+                else: time.sleep(1); continue
+            for _ in sel.select(timeout=max(0, last + POLL - time.time())):
+                try: d = self.sock.recv(65536)
+                except BlockingIOError: continue
+                except OSError: d = b""
+                if not d:
+                    sel.unregister(self.sock); self.sock = None; break
+                self.buf += d
+                while b"\n" in self.buf:
+                    line, self.buf = self.buf.split(b"\n", 1)
+                    try: self.handle(json.loads(line))
+                    except ValueError: pass
+            if time.time() - last >= POLL:
+                last = time.time()
+                try: self.scan()
+                except Exception as e: print("vibeos-tmux: scan:", e, file=sys.stderr)
+
+if __name__ == "__main__":
+    # One at a time: two would announce the same ids, and when one quits the
+    # bus drops surfaces the other still thinks it announced.
+    lock = open(os.path.join(os.path.dirname(sock_path()), "tmux.lock"), "w")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: sys.exit("vibeos-tmux: already running")
+    try: Daemon().run()
+    except KeyboardInterrupt: pass

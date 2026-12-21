@@ -53,8 +53,9 @@ def same_surface(s, ref):
 
 def resolve(ann, ref):
     if ref in ann: return ref
-    # A bare name means a site or an app: youtube.com, com.microsoft.VSCode.
-    refs = [ref] if ref.split(":")[0] in ("web", "app") else ["web:" + ref, "app:" + ref]
+    # A bare name means a site, an app or a tmux session: youtube.com,
+    # com.microsoft.VSCode, vibeos.
+    refs = [ref] if ref.split(":")[0] in ("web", "app", "tmux") else ["web:" + ref, "app:" + ref, "tmux:" + ref]
     mine = [a for a in ann.values() if any(same_surface(a.get("surface", ""), r) for r in refs)]
     for a in mine:
         if a.get("focused"): return a["id"]
