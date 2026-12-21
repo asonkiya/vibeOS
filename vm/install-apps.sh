@@ -11,7 +11,9 @@ set -e
 # Ghostty (GTK: draws its own title bar, so it gets traffic lights), VS Code, Claude, VLC, OBS, calibre, Stellarium, Godot,
 # qutebrowser, R; Photoshop/Illustrator/iMovie -> GIMP, Inkscape, Kdenlive;
 # Tailscale.
-sudo pacman -S --needed --noconfirm nautilus ghostty vlc obs-studio calibre stellarium qutebrowser r gimp inkscape kdenlive
+# Omarchy's file manager (folio) owns the FileManager1 D-Bus service file;
+# Nautilus is the Finder here, so it takes that over ("show in folder").
+sudo pacman -S --needed --noconfirm --overwrite /usr/share/dbus-1/services/org.freedesktop.FileManager1.service nautilus ghostty vlc obs-studio calibre stellarium qutebrowser r gimp inkscape kdenlive
 # Godot's ARM package depends on pulseaudio, which conflicts with the
 # pipewire-pulse already installed (it serves the same libpulse API). Tell
 # pacman pulseaudio is there rather than swapping the sound server.
