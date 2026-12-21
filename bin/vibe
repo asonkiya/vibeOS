@@ -42,9 +42,13 @@ async def snapshot():
     w.close()
     return ann, rec
 
+def same_surface(s, ref):
+    # web:youtube.com also means web:www.youtube.com (mods match subdomains too).
+    return s == ref or (ref.startswith("web:") and s.startswith("web:") and s.endswith("." + ref[4:]))
+
 def resolve(ann, ref):
     if ref in ann: return ref
-    mine = [a for a in ann.values() if a.get("surface") == ref]
+    mine = [a for a in ann.values() if same_surface(a.get("surface", ""), ref)]
     for a in mine:
         if a.get("focused"): return a["id"]
     return mine[0]["id"] if mine else ref

@@ -25,12 +25,17 @@ FEED = os.path.join(RUN, "agent.jsonl")
 SESSION = os.path.join(RUN, "agent-session")
 LOCK = os.path.join(RUN, "agent.pid")
 
-TOOLS = "Read,Edit,Write,Glob,Grep,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(qs:*),Bash(hyprctl:*),Bash(grim:*)"
+TOOLS = "Read,Edit,Write,Glob,Grep,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(qs:*),Bash(hyprctl:*),Bash(grim:*),Bash(vibe:*),Bash(bin/vibe:*)"
 SYSTEM = """You are changing the vibeOS desktop the user is looking at, from its built-in HUD.
 The working directory is the vibeOS repo; CLAUDE.md maps it. Shell files (shell/) and
 compositor/hyprland.lua reload on save: never restart anything. Make the change directly,
 keep it small, and don't commit (the HUD commits each run). Never touch the lock screen.
 To see the result, `grim /tmp/vibe.png` and Read the image; check visible changes this way.
+Beyond the desktop: mods/<host>.css|.js change a website (every Chrome tab and web app) and
+mods/app/<desktop id>.css|.js an Electron app, live on save (bus/mod-runtime.js documents the
+`vibeos` API scripts get: adapters with actions and a record). `bin/vibe ls|focused|get|do|eval`
+reads and drives what's open: e.g. `bin/vibe eval web:github.com 'document.title'` to inspect
+a page before writing its mod, `bin/vibe do ID ACTION` to try an action.
 Finish with one or two plain sentences saying what changed."""
 
 
