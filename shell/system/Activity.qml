@@ -31,6 +31,7 @@ Singleton {
     property string pair: ""       // app id + tab + title last written
     property bool idle: false      // an idle line is the last thing written
     property bool locked: false
+    property bool hidden: false    // a private window is in front (an idle line stands for it)
     // After a reload's values are back (they aren't yet in Component.onCompleted).
     onLoaded: {
       if (started) return;
@@ -52,13 +53,48 @@ Singleton {
   function line(d, event: string, id: string, app: string, title: string, surface: string): void {
     out([stamp(d), event, clean(id), clean(app), Config.pref("wheelMode", "normal"), clean(title), clean(surface)].join("\t") + "\n");
   }
+  // Private windows are never logged (INTEROP-desk.md): browsers mark them in
+  // the title, and the owner's own phrases live in $XDG_CONFIG_HOME/desk/private.txt.
+  readonly property var privatePhrases: (privateFile.text() || "").split("\n").map(l => l.trim().toLowerCase()).filter(l => l)
+  FileView {
+    id: privateFile
+    path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/desk/private.txt"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+  }
+  // The bus surface showing this window's page: a page whose own title the
+  // window title starts with (no guessing, unlike Bus.focused).
+  function surfaceOf(t: string): string {
+    const id = Object.keys(Bus.surfaces).find(i => {
+      const s = Bus.surfaces[i], r = Bus.records[i];
+      return s.surface && r && r.title && t.startsWith(r.title) && Bus.ownsActiveWindow(s);
+    });
+    return id ? Bus.surfaces[id].surface : "";
+  }
+  function isPrivate(t: string): bool {
+    if (/Private Browsing|\(Incognito\)|InPrivate/.test(t)) return true;
+    // Chrome on Wayland doesn't mark incognito windows, and the extension
+    // never sees them: a Chrome window whose page isn't on the bus counts as
+    // private (so do chrome:// pages, and everything while the bus is down).
+    if (/chrome|chromium/i.test(appId) && !surfaceOf(t)) return true;
+    const low = t.toLowerCase();
+    return privatePhrases.some(p => low.includes(p));
+  }
   function focusLine(d): void {
+    if (appId && isPrivate(title)) {
+      // One idle line, then nothing until another window is in front.
+      if (!st.hidden && !st.idle) line(d, "idle", "", "", "", "");
+      st.hidden = true; st.pair = appId + "\t" + title;
+      return;
+    }
+    st.hidden = false;
     if (!appId) { line(d, "desktop", "", "", "", ""); st.pair = ""; return; }
-    const e = Apps.entry(appId), f = Bus.focused, name = e ? e.name : appId;
+    const e = Apps.entry(appId), name = e ? e.name : appId;
     // "<page> - YouTube - Google Chrome" -> "<page> - YouTube": macOS window
     // titles don't carry the app's name, and desk's title rules expect that.
     const t = title.endsWith(" - " + name) ? title.slice(0, -(name.length + 3)) : title;
-    line(d, "focus", appId, name, t, f ? f.surface : "");
+    line(d, "focus", appId, name, t, surfaceOf(title));
     st.pair = appId + "\t" + title;
   }
 
@@ -88,7 +124,8 @@ Singleton {
     onIsIdleChanged: {
       if (st.locked) return;
       if (isIdle) {
-        if (!st.idle) { root.line(new Date(Date.now() - root.idleSeconds * 1000), "idle", "", "", "", ""); st.idle = true; }
+        if (!st.idle && !st.hidden) root.line(new Date(Date.now() - root.idleSeconds * 1000), "idle", "", "", "", "");
+        st.idle = true;
       } else {
         root.focusLine(new Date()); st.idle = false;
       }
@@ -102,7 +139,7 @@ Singleton {
     interval: 5000; running: true; repeat: true
     onTriggered: {
       const now = Date.now();
-      if (now - root.lastTick > 30000 && !st.locked && !st.idle) {
+      if (now - root.lastTick > 30000 && !st.locked && !st.idle && !st.hidden) {
         root.line(new Date(root.lastTick), "idle", "", "", "", "");
         root.focusLine(new Date(now));
       }
@@ -137,7 +174,7 @@ Singleton {
     // compositor/lock.sh: nothing is written while the screen is locked.
     function lock(): void {
       if (st.locked) return;
-      if (!st.idle) root.line(new Date(), "idle", "", "", "", "");
+      if (!st.idle && !st.hidden) root.line(new Date(), "idle", "", "", "", "");
       st.locked = true; st.idle = true;
     }
     function unlock(): void {

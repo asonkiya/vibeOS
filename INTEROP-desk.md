@@ -65,6 +65,7 @@ Writer rules:
 - Watching a video is not idle: while something holds the display awake (macOS: a `PreventUserIdleDisplaySleep` assertion; vibeOS: an idle inhibitor), no `idle` line is written for lack of input.
 - After `idle`, the next `focus` line is written when input resumes, even if the app and title are unchanged.
 - While locked or asleep, write nothing.
+- **Private windows are never logged** (added 2026-12-21). When the window in front is a browser's private window (its title carries the marker: `Private Browsing` in Firefox and Zen, `(Incognito)` in Chrome and its relatives, `InPrivate` in Edge), or its title contains a phrase from the owner's local exclusion list (macOS: `~/Library/Application Support/desk/private.txt`; vibeOS: `$XDG_CONFIG_HOME/desk/private.txt`; one phrase per line, any case, never in a repo), the writer emits one `idle` line and nothing else until some other window is in front. No title, no app id, and nothing that says it was a private window. Readers need no change: `idle` already stops the clock.
 - The lock screen itself is not an app worth logging. desk's reader drops `com.apple.loginwindow`; a vibeOS writer should simply not emit focus lines for its locker.
 - desk polls every 2 seconds, because a title change is not an event any macOS watcher reports. A vibeOS writer can be event-driven (Hyprland's `activewindow` socket events) as long as it produces the same lines.
 - Append only, one `write` per line. Never rewrite earlier lines.
@@ -113,4 +114,5 @@ desk also keeps `usage.tsv` in the same folder (which key bindings were pressed)
 ## Changelog
 
 - v0, 2026-12-21: first draft, written from desk's existing writer and reader. vibeOS implements nothing yet.
+- v0, 2026-12-21: private windows are never logged (writer rule). desk's writer implements it; older lines were scrubbed from both logs the same way (each run replaced by one `idle` line). The vibeOS writer implements it too (`shell/system/Activity.qml`); Chrome on Wayland doesn't mark incognito windows in the title, so there a Chrome window whose page isn't a known bus surface counts as private (chrome:// pages too, and all of Chrome while the bus is down).
 - v0, 2026-12-21 (additive): vibeOS writer (`shell/system/Activity.qml`), the seventh `surface` column, the `desktop` event, titles without the trailing app name. desk needs no change (unknown events and extra columns are already skipped).
