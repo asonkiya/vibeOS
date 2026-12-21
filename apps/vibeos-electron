@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+// Live styles for Electron apps. For each app apps/install-electron.sh opened
+// up (a desktop override with X-VibeOS-Port), this watches its DevTools port,
+// keeps a connection to every window, and applies styles/app/<desktop id>.css
+// as a <style> element: now, and on every page load (so reloads and new
+// windows keep it). Styles arrive from the bus (INTEROP `style`, surface
+// app:<id>, pushed by bus/vibeos-styles). Started with the bus by
+// compositor/restart-shell.sh.
+import net from "node:net";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+
+const APPS_DIR = path.join(os.homedir(), ".local/share/applications");
+const SOCK = path.join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`, "vibeos/bus.sock");
+const styles = new Map();     // app id -> css
+const targets = new Map();    // target id -> { app, ws, scriptId, css }
+let apps = new Map();         // app id -> port
+
+// The style element, set (or emptied) idempotently, before or after the DOM exists.
+const expr = css => `(() => { const put = () => {
+  let s = document.getElementById("vibeos-style");
+  if (!s) { s = document.createElement("style"); s.id = "vibeos-style"; (document.head || document.documentElement).appendChild(s); }
+  s.textContent = ${JSON.stringify(css)}; };
+  if (document.documentElement) put(); else document.addEventListener("DOMContentLoaded", put); })()`;
+
+function scanApps() {
+  const found = new Map();
+  for (const f of fs.readdirSync(APPS_DIR).filter(f => f.endsWith(".desktop"))) {
+    const m = fs.readFileSync(path.join(APPS_DIR, f), "utf8").match(/^X-VibeOS-Port=(\d+)$/m);
+    if (m) found.set(f.slice(0, -8), Number(m[1]));
+  }
+  apps = found;
+}
+
+let nextId = 1;
+function call(t, method, params = {}) {
+  return new Promise(resolve => {
+    const id = nextId++;
+    t.pending.set(id, resolve);
+    t.ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function apply(t) {
+  const css = styles.get(t.app) || "";
+  if (t.css === css) return;
+  t.css = css;
+  if (t.scriptId) await call(t, "Page.removeScriptToEvaluateOnNewDocument", { identifier: t.scriptId });
+  const r = await call(t, "Page.addScriptToEvaluateOnNewDocument", { source: expr(css) });
+  t.scriptId = r?.result?.identifier;
+  await call(t, "Runtime.evaluate", { expression: expr(css) });
+}
+
+function attach(app, info) {
+  const t = { app, ws: new WebSocket(info.webSocketDebuggerUrl), pending: new Map(), scriptId: null, css: null };
+  targets.set(info.id, t);
+  t.ws.onopen = async () => { await call(t, "Page.enable"); apply(t); };
+  t.ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.id && t.pending.has(m.id)) { t.pending.get(m.id)(m); t.pending.delete(m.id); }
+  };
+  t.ws.onclose = t.ws.onerror = () => targets.delete(info.id);
+}
+
+async function poll() {
+  for (const [app, port] of apps) {
+    let list;
+    try { list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); }
+    catch { continue; }   // not running, or started without the port
+    for (const info of list) if (info.type === "page" && !targets.has(info.id)) attach(app, info);
+  }
+}
+
+function connectBus() {
+  const s = net.createConnection(SOCK);
+  let buf = "";
+  s.on("connect", () => s.write(JSON.stringify({ v: 0, type: "style-sync" }) + "\n"));
+  s.on("data", d => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i); buf = buf.slice(i + 1);
+      let m; try { m = JSON.parse(line); } catch { continue; }
+      if (m.type === "style" && typeof m.surface === "string" && m.surface.startsWith("app:")) {
+        styles.set(m.surface.slice(4), m.css || "");
+        for (const t of targets.values()) if (t.app === m.surface.slice(4)) apply(t);
+      }
+    }
+  });
+  s.on("error", () => {});
+  s.on("close", () => setTimeout(connectBus, 2000));   // the bus restarted
+}
+
+scanApps();
+setInterval(scanApps, 10000);
+setInterval(poll, 1000);
+connectBus();

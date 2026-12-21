@@ -64,7 +64,7 @@ Rules:
 - `actions` in an announce is the complete current list. A surface re-announces when it changes.
 - Records for a kind must validate against that kind's schema before being sent. A failed validation means no record and a re-announce without the affected actions.
 
-**Style** (v0, added 2026-12-21): restyle a surface. `css` replaces whatever this surface was styled with before; `""` removes it. Sent by vibeOS (`browser/vibeos-styles`, from `browser/styles/<host>.css`); a `web:<host>` style covers that host and its subdomains.
+**Style** (v0, added 2026-12-21): restyle a surface. `css` replaces whatever this surface was styled with before; `""` removes it. Sent by vibeOS (`bus/vibeos-styles`, from `styles/<host>.css` and `styles/app/<desktop id>.css`); a `web:<host>` style covers that host and its subdomains, an `app:<desktop id>` style one Electron app (applied by `apps/vibeos-electron`).
 
 ```json
 {"v":0,"type":"style","surface":"web:github.com","css":"body { background: #1e1e2e !important; }"}
@@ -109,4 +109,4 @@ Kind schemas live with the project that defines them and are listed here once st
 ## Changelog
 
 - v0, 2026-12-18: first draft. Nothing implements it yet.
-- v0, 2026-12-21: added `style` and `style-sync` (additive: older readers drop unknown types). Implemented by vibeOS's `browser/extension` and `browser/vibeos-styles`; adaptive-ui has no code yet.
+- v0, 2026-12-21: added `style` and `style-sync` (additive: older readers drop unknown types). Implemented by vibeOS's `browser/extension`, `apps/vibeos-electron` and `bus/vibeos-styles`; adaptive-ui has no code yet.

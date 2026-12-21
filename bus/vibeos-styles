@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Pushes styles to surfaces over the vibeOS bus (INTEROP `style`).
+
+Watches the repo's styles/ directory:
+  styles/<host>.css           -> surface web:<host>  (the vibeOS browser extension)
+  styles/app/<desktop id>.css -> surface app:<id>    (apps/vibeos-electron, Electron apps)
+On every save it sends {"v":0,"type":"style","surface":...,"css":...}; deleting
+a file sends css "" (removed). Answers "style-sync" (a surface host
+connecting) with every current style. Started with the bus by
+compositor/restart-shell.sh; needs inotifywait.
+"""
+import asyncio, json, os, sys
+
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "styles")
+DIRS = {ROOT: "web:", os.path.join(ROOT, "app"): "app:"}
+
+def sock_path():
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return os.path.join(base, "vibeos", "bus.sock")
+
+def style(d, name):
+    try:
+        css = open(os.path.join(d, name + ".css"), encoding="utf-8").read()
+    except OSError:
+        css = ""
+    return {"v": 0, "type": "style", "surface": DIRS[d] + name, "css": css}
+
+def current():
+    out = []
+    for d in DIRS:
+        os.makedirs(d, exist_ok=True)
+        out += [style(d, f[:-4]) for f in sorted(os.listdir(d)) if f.endswith(".css") and not f.startswith(".")]
+    return out
+
+async def main():
+    while True:   # the bus may start after us, or restart
+        try:
+            reader, writer = await asyncio.open_unix_connection(sock_path())
+            break
+        except OSError:
+            await asyncio.sleep(1)
+
+    async def send(msgs):
+        for m in msgs: writer.write(json.dumps(m).encode() + b"\n")
+        await writer.drain()
+
+    async def answer_syncs():
+        while line := await reader.readline():
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(msg, dict) and msg.get("type") == "style-sync":
+                await send(current())
+        sys.exit(1)   # the bus went away: restart-shell.sh restarts us with it
+
+    async def watch():
+        # If a directory itself goes (git stash/checkout can remove it), the
+        # watch dies with it: make them again and watch the new ones.
+        while True:
+            for d in DIRS: os.makedirs(d, exist_ok=True)
+            p = await asyncio.create_subprocess_exec(
+                "inotifywait", "-mq", "-e", "close_write,moved_to,create,delete,moved_from,delete_self,move_self",
+                "--format", "%w|%e|%f", *DIRS, stdout=asyncio.subprocess.PIPE)
+            while line := await p.stdout.readline():
+                d, events, f = line.decode().rstrip("\n").split("|", 2)
+                d = d.rstrip("/")
+                if "DELETE_SELF" in events or "MOVE_SELF" in events:
+                    p.kill(); break
+                if d in DIRS and f.endswith(".css") and not f.startswith("."):
+                    await send([style(d, f[:-4])])
+            await p.wait()
+            await asyncio.sleep(0.2)
+            await send(current())
+
+    await send(current())   # anyone already connected
+    await asyncio.gather(answer_syncs(), watch())
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

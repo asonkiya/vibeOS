@@ -66,10 +66,15 @@ if os.path.exists(so):
     out("ok" if "Plugin hyprbars" in run("hyprctl", "plugin", "list") else "FAIL", "title bars (hyprbars)")
 
 # Processes
-for name, pat in [("bus", REPO + "/bus/vibeos-bus"), ("shell", "qs -p " + SHELL), ("reload watcher", "reload-watch.sh")]:
+for name, pat in [("bus", REPO + "/bus/vibeos-bus"), ("shell", "qs -p " + SHELL), ("reload watcher", "reload-watch.sh"),
+                  ("styles", REPO + "/bus/vibeos-styles"), ("electron styles", REPO + "/apps/vibeos-electron")]:
     out("ok" if pat in ps else "FAIL", name, "" if pat in ps else "not running")
 if "owed " in ps or "/owed" in ps:
     out("FAIL", "omarchy wallpaper (owed)", "running, draws over ours: systemctl --user disable --now owed")
+
+ext = "native-host chrome-extension://ifmglamlhbcdjjcciaonapoamcdbbkeh/" in ps
+chrome = "/opt/google/chrome/chrome" in ps
+if chrome: out("ok" if ext else "WARN", "browser extension", "connected" if ext else "Chrome is running but the vibeOS extension isn't on the bus")
 
 # Layers
 layers = []

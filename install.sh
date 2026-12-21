@@ -50,5 +50,9 @@ if [ -n "$EXTENSION_ID" ]; then
 else
   say "skipped browser bridge (set EXTENSION_ID to install it)"
 fi
+say "browser extension: run browser/install-extension.sh once (sudo: a Chrome policy, like Omarchy's own)"
+
+# Electron apps: a debugging port each, so styles/app/<id>.css applies live.
+"$REPO/apps/install-electron.sh"
 
 say "done. Log out and back in, or: hyprctl reload"

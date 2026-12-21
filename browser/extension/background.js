@@ -2,8 +2,8 @@
 // (bus/native-host, INTEROP.md) and applies site styles pushed from the
 // desktop: {"v":0,"type":"style","surface":"web:<host>","css":"..."}. A style
 // applies to that host and its subdomains, in every tab and web-app window,
-// without reloading the page; css "" removes it. browser/vibeos-styles pushes
-// browser/styles/<host>.css on every save.
+// without reloading the page; css "" removes it. bus/vibeos-styles pushes
+// styles/<host>.css on every save.
 
 const HOST = "com.vibeos.bus";
 const styles = new Map();     // host -> css (the last one pushed)
