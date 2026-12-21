@@ -35,6 +35,10 @@ command -v gsettings >/dev/null && gsettings set org.gnome.desktop.wm.preference
 systemctl --user disable --now owed.service 2>/dev/null || true
 say "linked GTK 4 style -> $REPO/compositor/gtk.css"
 
+# Terminals and VS Code in the palette (they follow day and night).
+"$REPO/compositor/install-terminal-colors.sh"
+[ -d "$HOME/.config/Code" ] && "$REPO/apps/install-vscode-colors.sh"
+
 # Browser bridge (native messaging) for Chromium-family browsers. The vibeOS
 # extension (browser/extension) has a fixed ID (the key in its manifest);
 # EXTENSION_ID allows another one instead.
