@@ -25,7 +25,7 @@ Scope {
       if (e.name === "openwindow") Quickshell.execDetached([Quickshell.shellDir + "/../compositor/fit-window.sh", e.data.split(",")[0]]);
       // Focus from the keyboard, the dock or the switcher doesn't raise a
       // floating window by itself (a click does): the window in front is on top.
-      else if (e.name === "activewindowv2" && e.data) lua(`hl.dsp.window.bring_to_top({ window = "address:0x${e.data}" })`);
+      else if (e.name === "activewindowv2" && e.data) lua(`hl.dsp.window.alter_zorder({ mode = "top", window = "address:0x${e.data}" })`);
     }
   }
   function closeWindow(): void { lua("hl.dsp.window.close()"); }
