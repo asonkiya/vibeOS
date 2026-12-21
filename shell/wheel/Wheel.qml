@@ -63,7 +63,8 @@ LazyLoader {
         e.accepted = true;
       }
       Keys.onReleased: e => {
-        if (!win.modifierKeys.includes(e.key) || e.isAutoRepeat) return;
+        if (e.isAutoRepeat) return;
+        if (!win.modifierKeys.includes(e.key)) { WheelState.keyUp(win.codeOf(e)); return; }
         win.heldMods = win.heldMods.filter(k => k !== e.key);
         WheelState.release();
       }

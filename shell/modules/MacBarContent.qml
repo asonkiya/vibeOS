@@ -9,6 +9,7 @@ import qs.control
 import qs.system
 import qs.compositor
 import qs.overview
+import qs.wheel
 import Quickshell.Services.UPower
 import Quickshell.Services.Pipewire
 
@@ -104,6 +105,14 @@ Item {
     anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
     spacing: 10
     AgentIndicator { quiet: true; anchors.verticalCenter: parent.verticalCenter }
+    // The wheel's mode, when it isn't the everyday one (desk shows it in SwiftBar).
+    BarText {
+      visible: WheelState.mode !== "normal"
+      text: WheelState.mode.charAt(0).toUpperCase() + WheelState.mode.slice(1)
+      color: WheelTheme.accent
+      font.weight: Font.Medium
+      MouseArea { anchors.fill: parent; onClicked: WheelState.setMode("normal") }
+    }
     Tray { anchors.verticalCenter: parent.verticalCenter }
     // The microphone is being recorded (any app capturing audio): an orange dot, as on macOS.
     Rectangle {

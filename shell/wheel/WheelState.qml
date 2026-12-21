@@ -103,6 +103,16 @@ Singleton {
       Quickshell.execDetached(["sh", "-c", steps.join(" && "), "sh", ...parts]);
     }
   }
+  // The key that opened this layer, held like desk's sublayer keys: let go
+  // of it after running something and the wheel is back on the top layer.
+  property string groupCode: ""
+  property bool ranInGroup: false
+  function keyUp(code: string): void {
+    if (state === "hidden" || code !== groupCode) return;
+    groupCode = "";
+    if (ranInGroup && layer !== "_top") layer = "_top";
+  }
+
   // The held modifier went up. Ends a held session; one released before any
   // press (the binding's own chord) leaves the wheel open for a tap.
   function release(): void { if (state === "quiet") close(); }
@@ -112,8 +122,9 @@ Singleton {
     if (state === "hidden") return;
     const it = items.find(i => i.code === code);
     if (!it) return;
-    if (it.group) { open(it.layer || it.code); state = "full"; hold.stop(); return; }
+    if (it.group) { open(it.layer || it.code); state = "full"; hold.stop(); groupCode = code; ranInGroup = false; return; }
     run(it);
+    ranInGroup = true;
     held = modifierHeld;
     litCode = code;
     if (state === "pending" && !held) { close(); return; }
