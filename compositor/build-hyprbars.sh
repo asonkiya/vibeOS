@@ -15,5 +15,8 @@ git -C "$src" checkout -q "$pin"
 make -C "$src/hyprbars" -j"$(nproc)"
 mkdir -p "$HOME/.local/share/vibeos"
 cp "$src/hyprbars/hyprbars.so" "$HOME/.local/share/vibeos/hyprbars.so"
+# Load over IPC, then reload so hyprland.lua configures it (see the hyprbars
+# block there: loading from the config itself hung Hyprland).
+hyprctl plugin list | grep -q "Plugin hyprbars" || hyprctl plugin load "$HOME/.local/share/vibeos/hyprbars.so"
 hyprctl dispatch 'hl.dsp.reload_config()' >/dev/null 2>&1 || true
 echo "hyprbars built for Hyprland $v (plugins $pin) and loaded"

@@ -125,15 +125,16 @@ end
 
 -- Title bars with macOS-style buttons, from the hyprbars plugin once
 -- compositor/build-hyprbars.sh has built it; without it windows have no bars.
+-- Loaded over IPC once Hyprland is up (as hyprpm does), never from here:
+-- hl.plugin.load during a config reload hung Hyprland (VM, 2026-12-21). The
+-- reload after the load runs this file again, which then configures the bars.
 -- Guarded: a plugin problem must not take the rest of this config with it.
 local bars = home .. "/.local/share/vibeos/hyprbars.so"
 if desktop and io.open(bars) then
+    hl.on("hyprland.start", function()
+        hl.exec_cmd("hyprctl plugin load " .. bars .. " && hyprctl dispatch 'hl.dsp.reload_config()'")
+    end)
     local ok, err = pcall(function()
-        local loaded = false
-        for _, p in ipairs(hl.get_loaded_plugins()) do
-            if p.name == "hyprbars" then loaded = true end
-        end
-        if not loaded then hl.plugin.load(bars) end
         if not hl.plugin.hyprbars then return end
         hl.config({ plugin = { hyprbars = {
             bar_height = 30,
