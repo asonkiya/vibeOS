@@ -167,6 +167,8 @@ LazyLoader {
             visible: win.section === "Dock"
             width: parent.width
             Row2 { label: "Show the dock"; Toggle { on: Config.dock; onToggled: Config.set("dock", !Config.dock) } }
+            Row2 { label: "Hide the dock until the pointer reaches the bottom edge"; opacity: Config.dock ? 1 : 0.4
+                   Toggle { on: Config.dockHide; onToggled: Config.set("dockHide", !Config.dockHide) } }
             Row2 {
               label: "Size"; hint: `${Config.dockIcon} px icons`
               Slider { width: 220; value: (Config.dockIcon - 28) / 36; glyph: ""

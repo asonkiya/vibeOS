@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Hyprland
+import QtQuick
 
 // Tested on Hyprland 0.57.2 in the VM. Since 0.55 `dispatch` takes a Lua expression (as `hyprctl dispatch` does),
 // not the old "workspace 2" form. Names are checked against 0.57.2 in
@@ -17,6 +18,13 @@ Scope {
   }
   function focusDirection(dir: string): void { lua(`hl.dsp.focus({ direction = "${dir}" })`); }
   function toggleFullscreen(): void { lua("hl.dsp.window.fullscreen()"); }
+  // A new window that opens nearly screen-sized is brought down once (see the script).
+  property Connections fit: Connections {
+    target: Hyprland
+    function onRawEvent(e) {
+      if (e.name === "openwindow") Quickshell.execDetached([Quickshell.shellDir + "/../compositor/fit-window.sh", e.data.split(",")[0]]);
+    }
+  }
   function closeWindow(): void { lua("hl.dsp.window.close()"); }
   function stepWorkspace(by: int): void { lua(`hl.dsp.focus({ workspace = "e${by < 0 ? "-" : "+"}${Math.abs(by)}" })`); }
   // Hyprland's names: CTRL SHIFT ALT SUPER; keys as xkb names (l, Return, equal).

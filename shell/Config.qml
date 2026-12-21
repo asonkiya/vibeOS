@@ -47,6 +47,7 @@ Singleton {
 
   // The dock along the bottom. Pinned apps: ~/.config/vibeos/dock.json, else layouts/dock.json.
   readonly property bool dock: pref("dock", true)
+  readonly property bool dockHide: pref("dockHide", true)           // slides away; the bottom edge brings it back
   readonly property int dockIcon: pref("dockIcon", 40)
   readonly property real dockMagnify: pref("dockMagnify", 1.5)      // 1: no magnification
 

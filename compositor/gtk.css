@@ -6,10 +6,13 @@ windowcontrols button {
   min-width: 13px;
   min-height: 13px;
   padding: 0;
-  margin: 10px 4px 10px 0;     /* the header stretches buttons; this keeps them round */
+  margin: 7px 4px 7px 0;       /* the header stretches buttons; this keeps them round */
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
+/* Thinner header bars. */
+headerbar { min-height: 0; padding-top: 0; padding-bottom: 0; }
+headerbar > windowhandle > box { min-height: 34px; }
 windowcontrols button image { opacity: 0; -gtk-icon-size: 9px; color: rgba(0, 0, 0, 0.6); }
 windowcontrols:hover button image { opacity: 1; }
 windowcontrols button.close    { background: #ff5f57; }

@@ -126,8 +126,9 @@ if desktop then
     -- Every window floats, centred where it opens, with sky left around it
     -- (web apps ask for nearly the whole screen, which once put their title
     -- bars off its top); Super+Ctrl+F fills the screen when that's wanted.
-    hl.window_rule({ name = "vibeos-float", match = { class = ".*" }, float = true, center = true,
-                     max_size = "monitor_w*0.62 monitor_h*0.74" })
+    -- (The size at opening is compositor/fit-window.sh, run by the shell: a
+    -- max_size rule here would also stop the owner making a window bigger.)
+    hl.window_rule({ name = "vibeos-float", match = { class = ".*" }, float = true, center = true })
 end
 
 -- Title bars with macOS-style buttons, from the hyprbars plugin once
@@ -144,11 +145,11 @@ if desktop and io.open(bars) then
     local ok, err = pcall(function()
         if not hl.plugin.hyprbars then return end
         hl.config({ plugin = { hyprbars = {
-            bar_height = 30,
+            bar_height = 24,
             bar_color = "rgba(1e1e2ef0)",
             ["col.text"] = "rgba(cdd6f4cc)",
             bar_text_font = "Adwaita Sans",
-            bar_text_size = 11,
+            bar_text_size = 10,
             bar_buttons_alignment = "left",
             bar_padding = 14,
             bar_button_padding = 8,

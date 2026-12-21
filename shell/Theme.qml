@@ -45,7 +45,7 @@ Singleton {
   readonly property string uiFont: tokens.fonts?.ui ?? "Adwaita Sans"            // menu bar, search, dock labels
   readonly property string textFont: Config.look === "mac" ? uiFont : font
   readonly property int fontSize: 12              // small and dense: the owner prefers it
-  readonly property int barHeight: Config.look === "mac" ? 24 : 30
+  readonly property int barHeight: Config.look === "mac" ? 22 : 28
   readonly property int radius: 10
   readonly property int panelInset: 10          // floating panels from the screen edges and the bar
   readonly property real panelAlpha: 0.86       // floating panels' fill (blur shows through the rest)

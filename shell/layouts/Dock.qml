@@ -23,16 +23,23 @@ Variants {
     // the shelf itself takes clicks and reserves space.
     implicitWidth: shelf.width + 80
     implicitHeight: shelf.height + Theme.dockGap + 70
-    exclusiveZone: shelf.height + Theme.dockGap
+    exclusiveZone: Config.dockHide ? 0 : shelf.height + Theme.dockGap
     WlrLayershell.namespace: "vibeos-dock"
     color: "transparent"
     // Clicks reach the shelf and, while magnified, the icons above it.
     mask: Region { item: hit }
     Item {
       id: hit
-      anchors { bottom: shelf.bottom; horizontalCenter: shelf.horizontalCenter }
-      width: shelf.width; height: shelf.height + (win.hoverPos >= 0 ? Theme.dockIcon * (Theme.dockMagnify - 1) + 4 : 0)
+      anchors { bottom: parent.bottom; horizontalCenter: shelf.horizontalCenter }
+      width: shelf.width
+      height: win.shown ? shelf.height + Theme.dockGap + (win.hoverPos >= 0 ? Theme.dockIcon * (Theme.dockMagnify - 1) + 4 : 0) : 3
+      HoverHandler { id: sense; onHoveredChanged: if (hovered) { win.revealed = true; hideLater.stop(); } else hideLater.restart() }
     }
+    // Config.dockHide: out of sight below the edge until the pointer is at
+    // the bottom of the screen over where it sits, and again once it leaves.
+    property bool revealed: false
+    readonly property bool shown: !Config.dockHide || revealed
+    Timer { id: hideLater; interval: 450; onTriggered: if (sense.hovered || ctx.open) restart(); else win.revealed = false }
 
     // The owner's pins (~/.config/vibeos/dock.json, written by Keep in Dock),
     // else the repo's default set next to this file.
@@ -128,6 +135,8 @@ Variants {
       radius: Theme.dockIcon / 2.2
       // The icons stand on the wallpaper's timber deck: no pill behind them.
       color: "transparent"
+      transform: Translate { y: win.shown ? 0 : shelf.height + Theme.dockGap + 12
+                             Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } } }
 
       Row {
         id: row
