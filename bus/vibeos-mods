@@ -44,6 +44,7 @@ def wrap(surface, code):
     adapter(a) {{ V.adapters[{s}] = a; V.sync(true); }},
     onCleanup(f) {{ undo.push(f); }},
     chapter(o) {{ vibeos.adapter(V.readerAdapter(o || {{}}, f => undo.push(f))); }},
+    chat(o) {{ vibeos.adapter(V.chatAdapter(o || {{}})); }},
     send: V.send,
   }};
   const run = () => {{ try {{

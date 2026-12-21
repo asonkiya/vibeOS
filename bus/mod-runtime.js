@@ -12,6 +12,8 @@
 //                           app that changes what it shows); the adapter is skipped then
 //   vibeos.chapter({...})   a "chapter" adapter for a reading site, with the shared reading
 //                           style; see readerAdapter below for the options
+//   vibeos.chat({...})      a "chat" adapter (read, chats, open, nextUnread, compose, draft;
+//                           never sends); see chatAdapter below
 //   vibeos.onCleanup(fn)    undo what the mod did (it runs when the file is saved again or deleted)
 //   vibeos.send(msg)        anything else on the bus
 (() => {
@@ -132,8 +134,109 @@
     };
   }
 
+  // --- chat apps (kind "chat") ---------------------------------------------
+  // Read and draft only: nothing here sends a message (automated sending is
+  // what gets accounts flagged); `draft` fills the box and the owner presses
+  // Enter. Options are selectors or functions; those taking (el) look inside
+  // one message or one chat-list row:
+  //   messages  the message rows of the open conversation (in order)
+  //   author, text, time   inside a message; an author missing from a message
+  //             continues the one above (apps group a sender's messages)
+  //   chats     the conversation list rows; name, unread inside a row
+  //   chat      the open conversation's name; composer  the message box
+  //   when      is this page a conversation app? (default: always)
+  function chatAdapter(o) {
+    const all = sel => typeof sel === "function" ? [...sel()] : [...document.querySelectorAll(sel)];
+    const inside = (el, opt, fallback) => {
+      if (typeof opt === "function") return opt(el);
+      const e = opt ? el.querySelector(opt) : null;
+      return e ? clean(e.innerText || e.textContent) : fallback(el);
+    };
+    const clean = s => String(s || "").replace(/\s+/g, " ").trim();
+    const hhmm = el => {
+      const t = el.querySelector("time[datetime]");
+      if (!t) return "";
+      const d = new Date(t.getAttribute("datetime"));
+      return isNaN(d) ? clean(t.textContent) : d.toTimeString().slice(0, 5);
+    };
+    const rows = () => all(o.chats || "[role=listitem]").filter(visible);
+    const name = r => clean(inside(r, o.name, r => r.innerText.split("\n")[0]));
+    const unread = r => { const u = typeof o.unread === "function" ? o.unread(r) : (o.unread ? r.querySelector(o.unread) : null); return !!u; };
+    const composer = () => pick(o.composer, () => document.querySelector("[contenteditable=true][role=textbox], footer textarea, textarea"));
+    function openRow(r) {
+      const target = r.matches("a, button, [role=button], [tabindex]") ? r : r.querySelector("a, [role=button], [tabindex]") || r;
+      // After answering, like the reader: the click can swap the whole view.
+      setTimeout(() => {
+        for (const t of ["mousedown", "mouseup", "click"]) target.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }));
+      }, 0);
+      return name(r);
+    }
+    return {
+      kind: "chat",
+      active: o.when,
+      actions: {
+        // The open conversation's last n messages, "[time] author: text".
+        read({ n = 30 } = {}) {
+          let who = "";
+          const out = all(o.messages).map(m => {
+            who = clean(inside(m, o.author, () => "")) || who;
+            const text = clean(inside(m, o.text, m => m.innerText));
+            const time = clean(inside(m, o.time, hhmm));
+            return text ? `${time ? `[${time}] ` : ""}${who ? who + ": " : ""}${text}` : null;
+          }).filter(Boolean);
+          if (!out.length) throw new Error("no conversation open (or no messages loaded)");
+          return out.slice(-n).join("\n");
+        },
+        // The conversations in the list, unread ones marked ({unread: true}: only those).
+        chats({ unread: only = false } = {}) {
+          return rows().filter(r => !only || unread(r)).map(r => (unread(r) ? "● " : "  ") + name(r)).join("\n");
+        },
+        // Open a conversation by name (exact, then contains; case-insensitive).
+        open({ name: want = "" } = {}) {
+          const w = String(want).toLowerCase(), rs = rows();
+          const r = rs.find(r => name(r).toLowerCase() === w) || rs.find(r => name(r).toLowerCase().includes(w));
+          if (!w || !r) throw new Error(`no conversation "${want}" in the list`);
+          return openRow(r);
+        },
+        nextUnread() {
+          const r = rows().find(unread);
+          if (!r) throw new Error("nothing unread");
+          return openRow(r);
+        },
+        compose() { const c = composer(); if (!c) throw new Error("no message box here"); c.focus(); },
+        // Put text in the message box after what's there. It is not sent.
+        draft({ text = "" } = {}) {
+          const c = composer();
+          if (!c) throw new Error("no message box here");
+          c.focus();
+          const s = String(text);
+          if (c.tagName === "TEXTAREA" || c.tagName === "INPUT") {
+            const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(c), "value").set;
+            set.call(c, c.value ? c.value + " " + s : s);
+            c.dispatchEvent(new Event("input", { bubbles: true }));
+          } else {
+            // Rich editors (Discord, Slack, WhatsApp) take typed input, not
+            // DOM edits; a newline could mean Enter (send), so none go in.
+            const r = document.createRange(); r.selectNodeContents(c); r.collapse(false);
+            const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+            document.execCommand("insertText", false, s.replace(/\s*\n\s*/g, " "));
+          }
+          return "drafted, not sent";
+        },
+      },
+      // Names and counts only: message text stays out of the bus until asked for.
+      record() {
+        const c = typeof o.chat === "function" ? o.chat() : pick(o.chat, () => null);
+        return {
+          chat: (typeof c === "string" ? c : clean(c && (c.innerText || c.textContent))) || null,
+          unread: rows().filter(unread).length,
+        };
+      },
+    };
+  }
+
   const V = globalThis.__vibeos = {
-    adapters, cleanups, readerAdapter,
+    adapters, cleanups, readerAdapter, chatAdapter,
     // The host's answer (a promise in Chrome, absent over CDP): anything but
     // a refusal counts as delivered.
     send(msg) {

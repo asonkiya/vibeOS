@@ -233,5 +233,44 @@
         "menu": false
       }
     }
+  },
+  "chat": {
+    "title": "Chat",
+    "actions": {
+      "nextUnread": {
+        "key": "U",
+        "code": "u",
+        "label": "Next unread"
+      },
+      "compose": {
+        "key": "M",
+        "code": "m",
+        "label": "Write a message"
+      },
+      "read": {
+        "key": "R",
+        "code": "r",
+        "label": "Conversation (for vibe)",
+        "menu": false
+      },
+      "chats": {
+        "key": "L",
+        "code": "l",
+        "label": "Conversations",
+        "menu": false
+      },
+      "open": {
+        "key": "O",
+        "code": "o",
+        "label": "Open a conversation",
+        "menu": false
+      },
+      "draft": {
+        "key": "D",
+        "code": "d",
+        "label": "Draft a reply",
+        "menu": false
+      }
+    }
   }
 }

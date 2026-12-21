@@ -21,5 +21,13 @@ function and all are optional; the defaults guess (the element with the most tex
 guess gets wrong. `look` switches between the reading style and the site's own.
 Done: novellunar.com, royalroad.com.
 
+Messaging apps: `vibeos.chat({ messages, author, text, time, chats, name, unread,
+chat, composer, when })` makes the page a "chat" surface: `read` (the open
+conversation as "[time] author: text"), `chats`, `open {name}`, `nextUnread`,
+`compose`, `draft {text}`. Nothing sends: `draft` fills the message box and the
+owner presses Enter (automated sending is what gets accounts flagged; keep it that
+way in new mods). Done: discord.com, app.slack.com, web.whatsapp.com,
+messages.google.com (selectors not yet checked against signed-in pages).
+
 `bin/vibe eval web:<host> 'JS'` is the quickest way to look at a page before
 writing its mod.
