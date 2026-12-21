@@ -67,7 +67,11 @@ def describe(name, inp):
 
 def reload_shell():
     """Quickshell's file watch misses Claude Code's saves (it replaces the file),
-    so the agent asks for the reload itself, after each edit to shell/."""
+    so the agent asks for the reload itself, after each edit to shell/, unless
+    compositor/reload-watch.sh is running (it already reloads on every save)."""
+    if subprocess.run(["pgrep", "-f", os.path.join(REPO, "compositor", "reload-watch.sh")],
+                      stdout=subprocess.DEVNULL).returncode == 0:
+        return
     subprocess.Popen(["qs", "-p", os.path.join(REPO, "shell"), "ipc", "call", "dev", "reload"],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
