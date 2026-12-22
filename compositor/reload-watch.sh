@@ -23,7 +23,7 @@ while read -r f; do
     case "$f" in
       */.*) ;;                                            # temp files
       "$repo"/shell/*.qml|"$repo"/shell/*.js) shell=1 ;;
-      "$repo"/compositor/hyprland.lua) hypr=1 ;;
+      "$repo"/compositor/*.lua) hypr=1 ;;                 # hyprland.lua and what it loads (vim.lua, palette.lua)
     esac
     read -r -t 0.02 f || break
   done

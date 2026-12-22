@@ -24,7 +24,7 @@ o.modeline = false; o.hidden = true; o.more = false; o.belloff = "all"; o.report
 o.autoindent = false; o.smartindent = false; o.cindent = false; o.indentexpr = ""
 o.textwidth = 0; o.wrapmargin = 0; o.formatoptions = ""; o.expandtab = false; o.softtabstop = 0; o.smarttab = false
 o.ignorecase = true; o.smartcase = true; o.joinspaces = false; o.startofline = false; o.scrolloff = 0
-o.timeout = false; o.ttimeout = false      -- keys arrive one message at a time: a mapping never times out
+o.timeout = true; o.timeoutlen = 300; o.ttimeout = false   -- the owner's own timeoutlen: keys arrive in real time
 o.showcmd = true; o.showcmdloc = "statusline"
 o.lines = 60; o.columns = 240; o.cmdheight = 20
 o.shortmess = "aAFIWcCsSoOtT"
@@ -46,6 +46,26 @@ for _, k in ipairs({ "<C-r>", "<C-o>", "<C-x>", "<C-k>", "<C-v>", "<C-q>", "<C-n
 end
 api.nvim_create_autocmd("CmdlineEnter", { callback = function() api.nvim_input("<C-c>") end })
 api.nvim_create_autocmd("CmdwinEnter", { callback = function() vim.schedule(function() pcall(vim.cmd, "quit") end) end })
+
+-- The owner's own Neovim, where it is about editing text (~/.config/nvim/init.lua):
+-- c, C and x leave the registers alone, pasting over a selection keeps what was
+-- yanked, and mini.ai's text objects (ciq, dina, va)) and mini.surround (saiw),
+-- sd', sr)') are there when the plugins are installed on this machine.
+vim.keymap.set({ "n", "x" }, "c", '"_c')
+vim.keymap.set("n", "C", '"_C')
+vim.keymap.set({ "n", "x" }, "x", '"_x')
+vim.keymap.set("x", "p", "P")
+for _, name in ipairs({ "mini.nvim", "mini.ai", "mini.surround" }) do
+  local dir = vim.fn.stdpath("data") .. "/lazy/" .. name
+  if uv.fs_stat(dir) then vim.opt.rtp:append(dir) end
+end
+pcall(function() require("mini.ai").setup({ n_lines = 500 }) end)
+pcall(function()
+  require("mini.surround").setup({ custom_surroundings = {
+    ["("] = { output = { left = "(", right = ")" } }, ["["] = { output = { left = "[", right = "]" } },
+    ["{"] = { output = { left = "{", right = "}" } }, ["<"] = { output = { left = "<", right = ">" } },
+  } })
+end)
 
 -- The system clipboard is explicit, the owner's own mappings.
 vim.keymap.set({ "n", "x" }, "<leader>y", '"+y')

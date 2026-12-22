@@ -8,6 +8,7 @@ import qs.vibe
 import qs.switcher
 import qs.notify
 import qs.control
+import qs.vim
 import qs.system
 import qs.compositor
 import qs.overview
@@ -40,6 +41,7 @@ ShellRoot {
   NotificationCenter {}
   ControlCenter {}
   Osd {}
+  VimBadge {}
   SystemMenu {}
   Confirm {}
   About {}

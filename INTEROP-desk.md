@@ -2,7 +2,7 @@
 
 Version 0 (draft), 2026-12-21. Canonical copy: this file, `vibeOS/INTEROP-desk.md`. `desk` (`~/github/desk`, the macOS keyboard/desktop setup) points here from its `AGENTS.md`.
 
-Separate from `INTEROP.md` (the bus contract with adaptive-ui). This one is a file format, not a message protocol.
+Separate from `INTEROP.md` (the bus contract). This one is a file format, not a message protocol.
 
 **Rule for agents:** neither project changes the format alone. A change means bumping the version, adding a changelog line at the bottom, and updating both sides in the same piece of work. Additive changes (a new event, a new trailing column) do not need a version bump as long as the reader rules below are kept.
 

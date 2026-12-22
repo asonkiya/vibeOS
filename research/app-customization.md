@@ -5,19 +5,19 @@ Researched 2026-12-21. Tags: [V] verified this session from a source I opened or
 ## 0. Reading of the two projects
 
 - vibeOS goal: edit -> visible without restart, cheap undo. Priority: speed > customizability > reliability (vibeOS/CLAUDE.md).
-- adaptive-ui: an adapter turns a surface into a typed Record plus named Actions; views and bindings only see the record and action names (adaptive-ui/SPEC.md). Adapter configs are pure data, interpreted without eval, stored as `adapters/<host>.json`. Open question in SPEC.md: how adapter files reach the running extension without a rebuild (native host file read or local HTTP). That question is exactly the "fast loop" problem below.
+- The adapter model: an adapter turns a surface into a typed Record plus named Actions; views and bindings only see the record and action names (research/adaptive-ui-spec.md). Adapter configs are pure data, interpreted without eval, stored as `adapters/<host>.json`. Open question in SPEC.md: how adapter files reach the running extension without a rebuild (native host file read or local HTTP). That question is exactly the "fast loop" problem below.
 - INTEROP v0: surface ids `web:<host>`, `app:<id>`, `shell`; messages announce/record/invoke/result/gone as JSON lines; vibeOS transport is native host -> `$XDG_RUNTIME_DIR/vibeos/bus.sock`; "Desktop apps on vibeOS: per-app adapter process -> same socket". So every mechanism below should end as "something that speaks INTEROP to the bus", and the per-app mechanism is an implementation detail behind `surface`.
-- Two separate needs, do not conflate: (A) RESTYLE (CSS/JS injected into the app, owner/agent taste), (B) ADAPT (extract record + perform actions, adaptive-ui model). Most mechanisms serve both; A needs no schema, B needs validation.
+- Two separate needs, do not conflate: (A) RESTYLE (CSS/JS injected into the app, owner/agent taste), (B) ADAPT (extract record + perform actions, the adapter model). Most mechanisms serve both; A needs no schema, B needs validation.
 
 ## 1. Browser (Google Chrome on Linux)
 
 ### 1.1 MV3 extension
 - Content scripts (static in manifest, or dynamic via `chrome.scripting.registerContentScripts`), CSS via `chrome.scripting.insertCSS/removeCSS` and `executeScript`. Docs: https://developer.chrome.com/docs/extensions/reference/api/scripting [M]
-- MV3 bans remotely hosted code and `eval` in extension contexts, so "agent edits a JS file and page changes" needs either an extension reload or data-driven behaviour. This is why adaptive-ui chose interpreted JSON configs (SPEC.md section 2): fits MV3 perfectly.
+- MV3 bans remotely hosted code and `eval` in extension contexts, so "agent edits a JS file and page changes" needs either an extension reload or data-driven behaviour. This is why the adapter brief chose interpreted JSON configs (SPEC.md section 2): fits MV3 perfectly.
 - `chrome.userScripts` (arbitrary user code, Tampermonkey style): [V] needs `"userScripts"` permission plus host permissions; worlds `USER_SCRIPT` (default, isolated, has own CSP) or `MAIN`; availability gate changed in Chrome 138: before it was the global Developer Mode toggle, from 138 a per-extension "Allow User Scripts" toggle on the extension details page, and `chrome.userScripts` is undefined until the user turns it on; probe with `chrome.userScripts.getScripts()` in try/catch. https://developer.chrome.com/docs/extensions/reference/api/userScripts . It is a one-time manual click per extension, acceptable for one owner. Scripts can be registered/updated at runtime (`register/update/unregister`) with no extension reload.
 - Reload of the extension itself: `chrome.runtime.reload()` from the service worker reloads an unpacked extension; Chrome does not watch files. Common dev pattern: a file-watcher tells the extension (WebSocket, or native messaging) to call `chrome.runtime.reload()`. Reload drops the SW and page content scripts stay orphaned until the page reloads [M]. So prefer "no reload": push new data to a long-lived extension.
 - Loading the extension: Google Chrome 137+ removed `--load-extension` from branded builds [M, [U] verify: search "DisableLoadExtensionCommandLineSwitch"]; Chromium keeps it. Omarchy's default browser is Chromium [U: the search result implied Chromium default but did not confirm]. If Google Chrome is the target, load the extension once via chrome://extensions "Load unpacked" (persistent in the profile), which is fine.
-- Native messaging: adaptive-ui/vibeOS already have `bus/native-host` + `bus/com.vibeos.bus.json`. `chrome.runtime.connectNative` keeps the MV3 service worker alive while the port is open [M] (Chrome docs: https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host is a full-trust local process: it can read files, so it can push `{type:"adapter", host, config}` or `{type:"css", host, css}` to the extension the moment a file changes. This is the fastest no-CDP loop: file save -> host inotify -> port message -> `insertCSS`/rewire adapter -> visible in tens of ms. Needs a message type in the extension, which is a rebuild once.
+- Native messaging: vibeOS already has `bus/native-host` + `bus/com.vibeos.bus.json`. `chrome.runtime.connectNative` keeps the MV3 service worker alive while the port is open [M] (Chrome docs: https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host is a full-trust local process: it can read files, so it can push `{type:"adapter", host, config}` or `{type:"css", host, css}` to the extension the moment a file changes. This is the fastest no-CDP loop: file save -> host inotify -> port message -> `insertCSS`/rewire adapter -> visible in tens of ms. Needs a message type in the extension, which is a rebuild once.
 
 ### 1.2 Chrome DevTools Protocol (CDP)
 - [V] Since Chrome 136, `--remote-debugging-port` and `--remote-debugging-pipe` are NOT honoured for the default user-data-dir; you must also pass a non-default `--user-data-dir` (different cookie encryption key too). https://developer.chrome.com/blog/remote-debugging-port . Confirmed still the case on Chrome 151 per https://github.com/trycua/cua/issues/2916 (search snippet).
@@ -28,7 +28,7 @@ Researched 2026-12-21. Tags: [V] verified this session from a source I opened or
 
 ### 1.3 Which is fastest for an agent
 1. CDP into a dedicated profile: lowest latency, no UI clicks, can also screenshot to verify, can inject both CSS and JS, per-site. Edit -> visible ~ 10s of ms. Risk: security, profile separation.
-2. Extension + native host push (data-driven): same latency once built, works in the real signed-in profile, no debug port. Limited to what the interpreted config/`userScripts` can do. This matches adaptive-ui's design and is the right production path for "record + actions".
+2. Extension + native host push (data-driven): same latency once built, works in the real signed-in profile, no debug port. Limited to what the interpreted config/`userScripts` can do. This matches the adapter brief's design and is the right production path for "record + actions".
 3. Plain extension reload: ~1 s and loses page state; avoid as a loop.
 Recommendation: build 2 as the standing mechanism (it is already half built), and use 1 only for dev/agent iteration against a throwaway profile (agent writes a CSS/adapter against a live page, verifies via screenshot, then commits it as `adapters/<host>.json`).
 
@@ -105,7 +105,7 @@ Principle: three mechanisms in total, one bus.
  PWAs; Electron/Tauri website-wrappers are replaced by these.
 ```
 
-Mapping to adaptive-ui:
+Mapping to the adapter model (research/adaptive-ui-spec.md):
 - Surface ids: `web:<host>` (L1; each tab announces itself), `app:vscode` / `app:obsidian` (L2), `app:<desktop-id>` (L3), `shell` (existing).
 - Adapter = JSON in `adapters/<host>.json` (SPEC.md section 2) for web; a small extension/plugin per native app that speaks the same envelope; a Python script per AT-SPI app. Records validate against kind schemas (`chapter`, `video`, plus new vibeOS kinds e.g. `thread`, `message_list`, `window`). Actions are names only.
 - RESTYLE is a second adapter section, not a record: `{host, css, js?}` in the same JSON file so a single file per site covers both extract and style. (This is an addition to the adapter config shape; it must go through the INTEROP/SPEC change rule: bump version, changelog, both sides.)
@@ -122,7 +122,7 @@ Order of attack (smallest set first):
 "Live site CSS through the existing bus":
 1. In the VM, check how web apps launch: `cat $(which omarchy-launch-webapp)`, `ps -ef | grep -- '--app='`, `ls ~/.config/google-chrome*`. Record the answers (profile, browser binary, flags). Decide shared-profile vs per-app profile.
 2. Add `adapters/github.com.json` containing `{"host":"github.com","style":{"css":"body{background:#101010}"}}` plus the extension code path: on `adapter` bus message -> `chrome.scripting.insertCSS` (and `removeCSS` of the previous revision) to every matching tab, and on tab load ask the host for the current config. Keep `userScripts` out of step 1.
-3. Bus: add file watching for `adapters/` and a `adapter` message type (INTEROP v0.1 changelog line; update adaptive-ui side in the same change). Extend `bus/test_bus.py` with a case for it.
+3. Bus: add file watching for `adapters/` and a `adapter` message type (INTEROP v0.1 changelog line; update every reader in the same change). Extend `bus/test_bus.py` with a case for it.
 4. Load the unpacked extension in the VM's Chrome (one manual step by the owner: chrome://extensions > Load unpacked; also approve native messaging host JSON in `~/.config/google-chrome/NativeMessagingHosts/`). [U: confirm the host manifest path and that `com.vibeos.bus.json` already lists the extension id.]
 5. Verify in the VM, in this order:
    a. `vm/vm sh 'google-chrome --app=https://github.com &'`, then `vm/vm look base`; confirm default look.

@@ -343,3 +343,11 @@ end
 
 hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true })
 hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
+
+-- Vim keys for native apps (compositor/vim.lua). Guarded: a mistake there must
+-- not take the rest of this file with it.
+do
+    local ok, vim = pcall(dofile, repo .. "/compositor/vim.lua")
+    if ok and type(vim) == "table" then ok, vim = pcall(vim.setup, { qs = qs }) end
+    if not ok then hl.notification.create({ text = "vibeOS: vim keys failed to load: " .. tostring(vim), timeout = 8000 }) end
+end

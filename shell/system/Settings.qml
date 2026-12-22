@@ -202,6 +202,8 @@ LazyLoader {
                    Toggle { on: Config.vim; onToggled: Config.set("vim", !Config.vim) } }
             Row2 { label: "jk leaves Insert mode too"; opacity: Config.vim ? 1 : 0.4
                    Toggle { on: Config.vimJk; onToggled: Config.set("vimJk", !Config.vimJk) } }
+            Row2 { label: "Vim keys in native apps"; hint: "Escape in Files and other native windows: hjkl move, dd yy p cut, copy and paste, i goes back to typing."; opacity: Config.vim ? 1 : 0.4
+                   Toggle { on: Config.vimNative; onToggled: Config.set("vimNative", !Config.vimNative) } }
             Row2 { label: "Vim keys on pages"; hint: "Escape outside a field: j k d u scroll, f puts a letter on every link and button."; opacity: Config.vim ? 1 : 0.4
                    Toggle { on: Config.vimPage; onToggled: Config.set("vimPage", !Config.vimPage) } }
             Repeater {

@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""A keyboard the desktop can press: compositor/vim.lua's hands.
+
+Vim keys in native apps work by pressing the keys every app already knows
+(arrows, Ctrl+arrows, Ctrl+X...). Hyprland's own send_shortcut can't be used
+for that: sent while a real key is held (which is always, from a key bind) the
+release of a letter key never reaches the app, and Ctrl+X turns into xxxxx.
+This is a real second keyboard instead (Wayland's virtual-keyboard protocol,
+spoken directly, no dependencies), so every key goes down and comes back up the
+way a hardware key does, through the input method and all.
+
+It reads lines appended to $XDG_RUNTIME_DIR/vibeos/keys:
+
+    <mods> <key>        e.g. "- Left", "CS Right" (Ctrl+Shift+Right), "C x"
+
+mods: any of C (Ctrl), S (Shift), A (Alt), or "-" for none. key: a name from
+KEYS below. A plain file, not a pipe: the compositor writing to it can never
+block on us. Only what is in KEYS can be pressed: navigation and editing keys
+and the letters of a few shortcuts. Never Return, never Delete.
+One instance (flock); started by compositor/restart-shell.sh.
+"""
+import array, ctypes, fcntl, os, select, socket, struct, subprocess, sys, time
+
+# evdev key codes (linux/input-event-codes.h)
+KEYS = {"Left": 105, "Right": 106, "Up": 103, "Down": 108, "Home": 102, "End": 107, "Prior": 104, "Next": 109,
+        "BackSpace": 14, "space": 57, "Escape": 1, "Insert": 110, "Tab": 15, "F2": 60,
+        "x": 45, "c": 46, "v": 47, "z": 44, "f": 33, "a": 30}
+MODS = {"S": 1, "C": 4, "A": 8}           # xkb's real modifier bits: Shift, Control, Mod1
+GAP = 0.004                               # seconds between a key going down and coming up (see press)
+
+def run_dir():
+    d = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "vibeos")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+# --- just enough of the Wayland wire protocol -------------------------------
+def msg(obj, op, payload=b""): return struct.pack("<IHH", obj, op, 8 + len(payload)) + payload
+def wstr(s):
+    b = s.encode() + b"\0"
+    return struct.pack("<I", len(b)) + b + b"\0" * (-len(b) % 4)
+def rstr(d, o):
+    n, = struct.unpack_from("<I", d, o)
+    return d[o + 4:o + 4 + max(n - 1, 0)].decode("utf-8", "replace"), o + 4 + ((n + 3) & ~3)
+
+class Keyboard:
+    def __init__(self):
+        path = os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ.get("WAYLAND_DISPLAY", "wayland-1"))
+        self.s = socket.socket(socket.AF_UNIX); self.s.connect(path)
+        self.buf = b""
+        self.s.sendall(msg(1, 1, struct.pack("<I", 2)) + msg(1, 0, struct.pack("<I", 3)))   # get_registry -> 2, sync -> 3
+        found, listed = {}, False
+        while not listed:
+            for obj, op, body in self.events():
+                if obj == 2 and op == 0:
+                    name, = struct.unpack_from("<I", body); iface, _ = rstr(body, 4); found[iface] = name
+                elif obj == 3: listed = True
+        if "zwp_virtual_keyboard_manager_v1" not in found or "wl_seat" not in found:
+            sys.exit("vibeos-keys: the compositor has no virtual keyboard support")
+        seat, mgr, self.kb = 4, 5, 6
+        self.s.sendall(msg(2, 0, struct.pack("<I", found["wl_seat"]) + wstr("wl_seat") + struct.pack("<II", 1, seat)))
+        self.s.sendall(msg(2, 0, struct.pack("<I", found["zwp_virtual_keyboard_manager_v1"]) + wstr("zwp_virtual_keyboard_manager_v1") + struct.pack("<II", 1, mgr)))
+        self.s.sendall(msg(mgr, 0, struct.pack("<II", seat, self.kb)))                        # create_virtual_keyboard
+        # The keymap: plain US, as a file descriptor.
+        keymap = subprocess.run(["xkbcli", "compile-keymap", "--layout", "us"], capture_output=True, check=True).stdout + b"\0"
+        fd = os.memfd_create("vibeos-keymap"); os.write(fd, keymap)
+        self.s.sendmsg([msg(self.kb, 0, struct.pack("<II", 1, len(keymap)))],                # keymap(xkb_v1, fd, size)
+                       [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [fd]))])
+        os.close(fd)
+        self.sync()
+
+    def events(self):
+        d = self.s.recv(65536)
+        if not d: sys.exit(0)                # the compositor went away
+        self.buf += d
+        while len(self.buf) >= 8:
+            obj, op, size = struct.unpack_from("<IHH", self.buf)
+            if len(self.buf) < size: break
+            body, self.buf = self.buf[8:size], self.buf[size:]
+            if obj == 1 and op == 0:
+                sys.exit("vibeos-keys: " + rstr(body, 8)[0])
+            yield obj, op, body
+
+    def sync(self):                          # drain what the compositor has said (nothing we need)
+        self.s.setblocking(False)
+        try:
+            while True:
+                for _ in self.events(): pass
+        except BlockingIOError: pass
+        finally: self.s.setblocking(True)
+
+    def press(self, mods, key):
+        # Down, a pause, up, a pause. With an input method in front of the apps
+        # (fcitx5 here) a press and release that arrive together come out the
+        # other side as a press alone, the release stuck in its buffer until
+        # the next key: the app then repeats the letter (Ctrl+X became xxxxx).
+        now = lambda: int(time.monotonic() * 1000) & 0xFFFFFFFF
+        if mods: self.s.sendall(msg(self.kb, 2, struct.pack("<IIII", mods, 0, 0, 0)))        # modifiers(depressed, latched, locked, group)
+        self.s.sendall(msg(self.kb, 1, struct.pack("<III", now(), key, 1)))
+        time.sleep(GAP)
+        self.s.sendall(msg(self.kb, 1, struct.pack("<III", now(), key, 0)))
+        if mods: self.s.sendall(msg(self.kb, 2, struct.pack("<IIII", 0, 0, 0, 0)))
+        time.sleep(GAP)
+
+def main():
+    d = run_dir()
+    lock = open(os.path.join(d, "keys.lock"), "w")
+    for attempt in range(20):                # the one before us may still be on its way out
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+        except OSError:
+            if attempt == 19: sys.exit(0)
+            time.sleep(0.1)
+    kb = Keyboard()
+    path = os.path.join(d, "keys")
+    f = open(path, "w+b", buffering=0)       # start empty: nothing queued from before is pressed
+    os.chmod(path, 0o600)
+    open(os.path.join(d, "keys.pid"), "w").write(str(os.getpid()))
+    libc = ctypes.CDLL(None, use_errno=True)
+    ino = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+    libc.inotify_add_watch(ino, path.encode(), 0x2)                                           # IN_MODIFY
+    pending, last = b"", time.time()
+    while True:
+        r, _, _ = select.select([ino, kb.s], [], [], 30)
+        if kb.s in r: kb.sync()
+        if ino in r:
+            try: os.read(ino, 4096)
+            except BlockingIOError: pass
+        chunk = f.read()
+        if chunk:
+            last = time.time()
+            pending += chunk
+            *lines, pending = pending.split(b"\n")
+            for line in lines:
+                parts = line.decode("ascii", "replace").split()
+                if len(parts) != 2 or parts[1] not in KEYS: continue
+                mods = sum(MODS.get(c, 0) for c in parts[0]) if parts[0] != "-" else 0
+                kb.press(mods, KEYS[parts[1]])
+        elif f.tell() > 1 << 20 and time.time() - last > 5 and not pending:
+            f.truncate(0); f.seek(0)         # quiet for a while: start the file over
+
+if __name__ == "__main__":
+    try: main()
+    except KeyboardInterrupt: pass

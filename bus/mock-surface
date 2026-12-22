@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for the adaptive-ui extension: one `chapter` surface on the bus.
+"""A stand-in for the browser extension: one `chapter` surface on the bus.
 
   mock-surface [id]     announce, send a record, answer invokes until killed
 

@@ -52,6 +52,7 @@ Singleton {
   readonly property bool vim: pref("vim", true)
   readonly property bool vimPage: pref("vimPage", true)
   readonly property bool vimJk: pref("vimJk", true)
+  readonly property bool vimNative: pref("vimNative", true)        // Files and other native apps (compositor/vim.lua reads the file)
 
   // The dock along the bottom. Pinned apps: ~/.config/vibeos/dock.json, else layouts/dock.json.
   readonly property bool dock: pref("dock", true)

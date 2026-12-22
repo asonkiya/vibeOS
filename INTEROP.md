@@ -1,8 +1,8 @@
-# Interop contract: vibeOS <-> adaptive-ui
+# The bus contract: surfaces, records and actions
 
-Version 0 (draft), 2026-12-18. Canonical copy: this file, `vibeOS/INTEROP.md`. `adaptive-ui` points here.
+Version 0 (draft), 2026-12-18. It began as a contract with a planned sibling project, adaptive-ui (per-site web adapters); that work became part of vibeOS (`mods/`, `bus/mod-runtime.js`), so both sides of it now live in this repo. The original brief is `research/adaptive-ui-spec.md`.
 
-**Rule for agents:** neither project changes these shapes alone. A change means bumping the version, adding a changelog line at the bottom, and updating both sides in the same piece of work.
+**Rule for agents:** a change to these shapes means bumping the version, adding a changelog line at the bottom, and updating every sender and reader (the bus, the extension, the app daemons, the shell) in the same piece of work.
 
 ## Why one contract
 
@@ -17,7 +17,7 @@ Both projects are the same idea at different layers: something with a fixed UI (
 ## Vocabulary
 
 - **Surface**: where content comes from. `web:<host>`, `app:<app id>`, `shell`.
-- **Kind**: the record type. Kinds are per content type, never per site or per app. Starting set: `chapter`, `video` (defined in `adaptive-ui/SPEC.md`). Desktop additions expected later: `window`, `workspace`, `media` (from MPRIS).
+- **Kind**: the record type. Kinds are per content type, never per site or per app. Starting set: `chapter`, `video` (first defined in `research/adaptive-ui-spec.md`). Desktop additions expected later: `window`, `workspace`, `media` (from MPRIS).
 - **Record**: the typed data for one kind.
 - **Action**: a named operation a surface can perform (`next`, `prev`, `play`, `seek`, ...). Bindings and views refer to action names only.
 - **View**: a renderer over a record kind. Views never read the source UI directly.
@@ -107,7 +107,7 @@ Quickshell note: its IPC handler functions accept only scalar argument types, so
 
 ## What each project owns
 
-| | adaptive-ui | vibeOS |
+| | Web side (`mods/`, the extension) | Desktop side (shell, app daemons) |
 |---|---|---|
 | Adapters | Per-site web adapters, authoring and repair loop | Per-app desktop adapters |
 | Kinds | Defines `chapter`, `video` | Defines `window`, `workspace`, `media` |

@@ -437,7 +437,7 @@
     if (mode === "insert") {
       const was = typedJ; typedJ = null;
       if (f && plain && P.vimJk !== false) {
-        if (e.key === "k" && was && was.f === f && performance.now() - was.t < 400) { swallow(e); return void leaveByJk(f); }
+        if (e.key === "k" && was && was.f === f && performance.now() - was.t < 300) { swallow(e); return void leaveByJk(f); }
         if (e.key === "j") typedJ = { f, t: performance.now() };
       }
       if (e.key !== TRIGGER || !plain) return;

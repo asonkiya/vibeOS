@@ -67,7 +67,7 @@ if os.path.exists(so):
 
 # Processes
 for name, pat in [("bus", REPO + "/bus/vibeos-bus"), ("shell", "qs -p " + SHELL), ("reload watcher", "reload-watch.sh"),
-                  ("mods", REPO + "/bus/vibeos-mods"), ("electron mods", REPO + "/apps/vibeos-electron"), ("native apps", REPO + "/apps/vibeos-native"), ("tmux", REPO + "/apps/vibeos-tmux"), ("vim engine", REPO + "/apps/vim-engine.lua")]:
+                  ("mods", REPO + "/bus/vibeos-mods"), ("electron mods", REPO + "/apps/vibeos-electron"), ("native apps", REPO + "/apps/vibeos-native"), ("tmux", REPO + "/apps/vibeos-tmux"), ("vim engine", REPO + "/apps/vim-engine.lua"), ("vim keyboard", REPO + "/apps/vibeos-keys")]:
     out("ok" if pat in ps else "FAIL", name, "" if pat in ps else "not running")
 if "owed " in ps or "/owed" in ps:
     out("FAIL", "omarchy wallpaper (owed)", "running, draws over ours: systemctl --user disable --now owed")

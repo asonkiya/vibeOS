@@ -32,6 +32,8 @@ LazyLoader {
                       ["Super W", "The wheel (hold Super, tap a key)"]]],
       ["Vim, in any text field", [["Esc  or  jk", "Normal mode (i, a, o: back to typing)"], ["ciw  dt)  dd  .  u", "Everything Neovim does"],
                   ["Space y / Space p", "Yank to, paste from the clipboard"], ["ZZ", "Leave the field"]]],
+      ["Vim, in Files and native apps (Esc)", [["h j k l  gg G  5j", "Move"], ["dd  yy  p", "Cut, copy, paste (files or text)"], ["cw", "Rename a file; change a word"],
+                  ["v  then y / d", "Select, then copy or cut"], ["H L  -  /", "Back, forward, up a folder, find"], ["i  a  A", "Back to typing"]]],
       ["Vim, on a page (Esc)", [["j k d u gg G", "Scroll"], ["f / F", "Letters on links (F: new tab)"], ["gi", "First text field"], ["H L  yy", "Back, forward; copy address"]]],
       ["Panels", [["Super C", "Control Center"], ["Super N", "Notification Center"], ["Super Ctrl Q", "Lock screen"],
                   ["Super Ctrl Shift R", "Restart the shell (if it's stuck)"]]],

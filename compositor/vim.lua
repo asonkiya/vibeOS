@@ -1,0 +1,366 @@
+-- Vim keys for native apps (Files, GTK and Qt windows, LibreOffice...), by
+-- translating them into the keys every app already understands. Loaded by
+-- hyprland.lua: `dofile(".../vim.lua").setup({ qs = ... })`.
+--
+-- Web pages and Electron windows have the real thing (bus/vim-page.js with a
+-- Neovim engine). A native app's text can't be read or written from outside:
+-- GTK 4 reports no focus over AT-SPI, and the input-method slot, which would
+-- give both, belongs to fcitx5. So here hjkl become arrows, w/b Ctrl+arrows,
+-- d a selection that is cut, and so on; what can't be known can't be done:
+-- f/t, text objects other than a word, registers.
+--
+-- Escape in a native window enters Normal mode for that window and is not
+-- passed on; the mode stays with the window until i, a, A, I, o, s or c. In
+-- Normal mode, Escape with nothing pending goes to the app (close the popover,
+-- cancel the rename). Terminals, browsers and the Electron apps the page layer
+-- covers are left alone (SKIP). Settings: vim, vimNative.
+--
+-- The keys are pressed by apps/vibeos-keys, a second keyboard. It can press
+-- arrows, Home/End, Page keys, Backspace, Space, Escape, F2 and Ctrl with
+-- x c v z f: never Delete, never Return (in a file list those trash and open),
+-- so the worst a command does in the wrong place is move the selection.
+-- Deleting is "select, then cut", or "select, type a space, Backspace" where
+-- the clipboard should be left alone.
+--
+--   move      h j k l  w b e  0 ^ $  gg G  { }  Ctrl+d Ctrl+u   (counts: 5j, 3w)
+--   places    H back, L forward, - up a folder, / find (Ctrl+F)
+--   edit      x X s  D C S  dd cc yy  d/c/y + motion or iw/aw  r  J  p P  u Ctrl+r  .
+--   select    v or V, then motions; y copies, d cuts, c or typing replaces
+--   insert    i a I A  (o and O go to the line's end or start: Enter is yours to press)
+-- The clipboard is the register: y is copy, d is cut, p is paste. As in the
+-- owner's Neovim, x and c don't touch it.
+--
+-- Editing this file: Hyprland only runs it on a config reload
+-- (compositor/reload-watch.sh does that on save; `hyprctl reload` by hand).
+local M = { modes = {}, ctx = {}, typed = {}, addr = nil, count = "", op = nil, g = false, obj = nil, visual = false, last = nil, rec = nil, one = false }
+
+-- File managers and file dialogs. Nothing outside an app can tell whether the
+-- focus is in a list of files or in a text field, and dd must not mean "select
+-- every file and cut it". So in these windows the keys act on files (dd cuts
+-- the selected ones, yy copies, p pastes, cw renames, and the keys that only
+-- make sense in text do nothing) until you have typed in a field: after i, a,
+-- / or cw and then Escape, they edit that text, until Return or a second
+-- Escape closes the field.
+local FILES = { "nautilus", "thunar", "dolphin", "nemo", "pcmanfm", "portal", "filechooser", "org%.gnome%.files" }
+
+-- Window classes that keep their own keys.
+local SKIP = { "foot", "ghostty", "kitty", "alacritty", "wezterm", "^chrom", "chrome", "brave", "firefox", "zen",
+               "^code", "obsidian", "discord", "slack", "neovide", "emacs", "quickshell" }
+
+local function read(path)
+    local f = io.open(path)
+    if not f then return nil end
+    local s = f:read("a"); f:close()
+    return s
+end
+
+function M.setup(o)
+    local qs, home = o.qs, os.getenv("HOME") or ""
+    local normal, esc = {}, nil
+
+    local function on()
+        local s = read(home .. "/.config/vibeos/settings.json") or ""
+        return not (s:find('"vim"%s*:%s*false') or s:find('"vimNative"%s*:%s*false'))
+    end
+    local function files(w)
+        local c = w and w.class and w.class:lower() or ""
+        for _, p in ipairs(FILES) do if c:find(p) then return true end end
+        return false
+    end
+    local function listy() return M.addr and M.ctx[M.addr] == "list" end
+    local function eligible(w)
+        if not w or not w.class or w.class == "" then return false end
+        local c = w.class:lower()
+        for _, p in ipairs(SKIP) do if c:find(p) then return false end end
+        return true
+    end
+    -- Sending keys: through apps/vibeos-keys, a real second keyboard, by
+    -- appending "<mods> <key>" lines to a file it watches. Its keys skip key
+    -- binds altogether (the device rule below): our own binds on x, c, v, z
+    -- would otherwise take its Ctrl+X, since a bind doesn't see that keyboard's
+    -- modifiers. Hyprland's send_shortcut is no use here either: sent from a
+    -- bind, a letter's release never reaches the app (Ctrl+X became xxxxx).
+    local py = io.popen('basename "$(readlink -f "$(command -v python3)")" 2>/dev/null')
+    local exe = py and (py:read("l") or "") or ""
+    if py then py:close() end
+    if exe ~= "" then hl.device({ name = "hl-virtual-keyboard-" .. exe:lower(), keybinds = false }) end
+    local dir = (os.getenv("XDG_RUNTIME_DIR") or "/run/user/1000") .. "/vibeos"
+    local out = {}
+    local function send(mods, key)
+        local m = (mods:find("CTRL") and "C" or "") .. (mods:find("SHIFT") and "S" or "") .. (mods:find("ALT") and "A" or "")
+        out[#out + 1] = (m == "" and "-" or m) .. " " .. key
+    end
+    -- Hyprland adds the modifiers held on the real keyboard to every key the
+    -- second one presses, so with Shift still down from typing G, Ctrl+End
+    -- would arrive as Ctrl+Shift+End and select. Keys wait for the real
+    -- modifiers to come up.
+    local MODKEY = { [50] = true, [62] = true, [37] = true, [105] = true, [64] = true, [108] = true }
+    local mods = {}
+    local function go()
+        if #out == 0 or next(mods) then return end
+        local f = io.open(dir .. "/keys", "a")
+        if f then f:write(table.concat(out, "\n") .. "\n"); f:close() end
+        out = {}
+    end
+    local function hands()                      -- is the keyboard there to press them?
+        local pid = (read(dir .. "/keys.pid") or ""):gsub("%s", "")
+        local f = pid ~= "" and io.open("/proc/" .. pid .. "/stat")
+        if f then f:close() end
+        return f ~= nil and f ~= false
+    end
+    local function pending()
+        return (M.count ~= "" and M.count or "") .. (M.op or "") .. (M.obj or "") .. (M.g and "g" or "") .. (M.one and "r" or "")
+    end
+    -- The badge is drawn by the shell (shell/vim/VimBadge.qml).
+    local shown, want = "", ""
+    local function paint()
+        if want ~= shown then shown = want; hl.exec_cmd(qs .. " ipc call vim mode " .. want) end
+    end
+    local function badge()
+        local w, mode = hl.get_active_window(), "insert"
+        if w and M.modes[w.address] then mode = M.visual and "visual" or (M.ctx[w.address] == "list" and "files" or "normal") end
+        local x, y = 0, 0
+        if w and w.at and w.size then
+            x = math.floor((w.at.x or w.at[1] or 0) + (w.size.x or w.size[1] or 0))
+            y = math.floor((w.at.y or w.at[2] or 0) + (w.size.y or w.size[2] or 0))
+            local mon = hl.get_active_monitor()       -- the shell places it on the screen, from the screen's corner
+            if mon then x = x - math.floor(mon.x or 0); y = y - math.floor(mon.y or 0) end
+        end
+        want = string.format("%s '%s' %d %d", mode, pending(), x, y)
+        paint()
+    end
+    local function enable(yes) for _, h in ipairs(normal) do h:set_enabled(yes) end end
+    M.enable = enable
+    local function clear() M.count = ""; M.op = nil; M.g = false; M.obj = nil; M.rec = nil end
+    local function leave()                    -- back to typing
+        if M.addr then M.modes[M.addr] = nil; M.typed[M.addr] = true end
+        M.visual = false; clear(); enable(false); badge()
+    end
+    local insert = leave
+
+    -- Motions: the key an app already has for it. In Visual mode, and under an
+    -- operator, the same key with Shift.
+    local MOVE = {
+        h = { "", "Left" }, l = { "", "Right" }, j = { "", "Down" }, k = { "", "Up" },
+        b = { "CTRL", "Left" },                              -- w and e are below: the app's Ctrl+Right stops after a word's end
+        w = "w", e = "e", ["0"] = { "", "Home" }, ["^"] = { "", "Home" }, ["$"] = { "", "End" },
+        gg = { "CTRL", "Home" }, G = { "CTRL", "End" }, ["{"] = { "CTRL", "Up" }, ["}"] = { "CTRL", "Down" },
+        ["<C-d>"] = { "", "Next" }, ["<C-u>"] = { "", "Prior" },
+    }
+    local function move(m, n, select)
+        if m == "w" then      -- to the start of the next word: past its end, then back to its start
+            local c = select and "CTRL SHIFT" or "CTRL"
+            for _ = 1, math.min(n, 200) + 1 do send(c, "Right") end
+            return send(c, "Left")
+        elseif m == "e" then  -- onto a word's last letter: off the letter we are on, to the end, one back
+            local s = select and "SHIFT" or ""
+            send(s, "Right")
+            for _ = 1, math.min(n, 200) do send(select and "CTRL SHIFT" or "CTRL", "Right") end
+            if not select then send("", "Left") end
+            return
+        end
+        local mods = m[1]
+        if select then mods = (mods == "" and "SHIFT") or (mods .. " SHIFT") end
+        for _ = 1, math.min(n, 200) do send(mods, m[2]) end
+    end
+    local function erase() send("", "space"); send("", "BackSpace") end   -- the selection goes, the clipboard stays; nothing selected, nothing happens
+    local function cut() send("CTRL", "x") end
+    local function copy() send("CTRL", "c") end
+    local function finish(op)                 -- the operator, on what is now selected
+        if op == "d" then cut()
+        elseif op == "y" then copy(); send("", "Left")
+        elseif op == "c" then erase(); insert() end
+    end
+    local function word(around)               -- the word under the cursor, selected
+        send("CTRL", "Right"); send("CTRL", "Left"); send("CTRL SHIFT", "Right")
+        if around then send("SHIFT", "Right") end
+    end
+
+    local function press(name)
+        if not M.addr or not M.modes[M.addr] then return end
+        local rec = M.rec or {}
+        rec[#rec + 1] = name; M.rec = rec
+        local function changed() M.last = rec end       -- a finished change: what . repeats
+
+        if name:match("^%d$") and not (name == "0" and M.count == "") and not M.obj then
+            M.count = M.count .. name; return badge()
+        end
+        local n = tonumber(M.count) or 1
+        local had = M.count ~= ""
+        if M.g then
+            M.g = false
+            if name ~= "g" then clear(); return badge() end
+            name = "gg"
+        elseif name == "g" then M.g = true; return badge() end
+
+        local op, m = M.op, MOVE[name]
+        if listy() then                                 -- a list of files (see FILES)
+            if op then
+                if name == op then
+                    if op == "d" then cut() elseif op == "y" then copy() else send("", "F2"); clear(); return insert() end
+                elseif op == "c" and name == "w" then send("", "F2"); clear(); return insert() end
+                clear(); return badge()
+            end
+            if name == "gg" then send("", "Home")
+            elseif name == "G" then send("", "End")
+            elseif m and name ~= "w" and name ~= "e" and name ~= "b" then move(m, n, M.visual)
+            elseif name == "d" or name == "y" then
+                if M.visual then if name == "d" then cut() else copy() end; M.visual = false else M.op = name; return badge() end
+            elseif name == "c" then M.op = name; return badge()
+            elseif name == "v" or name == "V" then M.visual = not M.visual
+            elseif name == "p" or name == "P" then send("CTRL", "v")
+            elseif name == "u" then send("CTRL", "z")
+            elseif name == "<C-r>" then send("CTRL SHIFT", "z")
+            elseif name == "i" or name == "a" or name == "I" or name == "A" then return insert()
+            elseif name == "/" then send("CTRL", "f"); return insert()
+            elseif name == "H" then send("ALT", "Left")
+            elseif name == "L" then send("ALT", "Right")
+            elseif name == "-" then send("ALT", "Up")
+            end
+            clear(); return badge()
+        end
+        if op then
+            if M.obj then                               -- diw, caw, yiw
+                if name == "w" then word(M.obj == "a"); finish(op); if op ~= "c" then changed() end end
+            elseif name == "i" or name == "a" then M.obj = name; return badge()
+            elseif name == op then                      -- dd, cc, yy: whole lines
+                send("", "Home")
+                if n > 1 then move(MOVE.j, n - 1, true) end
+                send("SHIFT", "End")
+                finish(op); if op ~= "c" then changed() end
+                if op == "d" then send("SHIFT", "Right"); erase() end      -- and the line itself, where there is another below
+            elseif m then
+                if op == "c" and m == "w" then m = "e" end      -- cw changes the word, not the space after it
+                move(m, n, true); finish(op); if op ~= "c" then changed() end
+            end
+            clear(); return badge()
+        end
+
+        if m then
+            if name == "G" and had then send("CTRL", "Home"); move(MOVE.j, n - 1, M.visual)
+            else move(m, n, M.visual) end
+        elseif name == "d" or name == "c" or name == "y" then
+            if M.visual then
+                if name == "c" then insert(); return end        -- typing replaces the selection
+                finish(name); M.visual = false
+            else M.op = name; return badge() end
+        elseif name == "v" or name == "V" then
+            if M.visual then send("", "Left") elseif name == "V" then send("", "Home"); send("SHIFT", "End") end
+            M.visual = not M.visual
+        elseif name == "x" then
+            if M.visual then erase(); M.visual = false else move(MOVE.l, n, true); erase() end; changed()
+        elseif name == "X" then for _ = 1, math.min(n, 200) do send("", "BackSpace") end; changed()
+        elseif name == "s" then move(MOVE.l, n, true); erase(); insert(); return
+        elseif name == "D" then send("SHIFT", "End"); cut(); changed()
+        elseif name == "C" then send("SHIFT", "End"); erase(); insert(); return
+        elseif name == "S" then send("", "Home"); send("SHIFT", "End"); erase(); insert(); return
+        elseif name == "Y" then send("SHIFT", "End"); copy(); send("", "Left")
+        elseif name == "J" then send("", "End"); send("SHIFT", "Right"); send("", "space"); changed()
+        elseif name == "r" then                 -- the next key typed replaces the character
+            move(MOVE.l, 1, true); M.one = true; enable(false); clear(); return badge()
+        elseif name == "p" or name == "P" then
+            for _ = 1, math.min(n, 50) do send("CTRL", "v") end
+            send("", "Left"); M.visual = false; changed()       -- onto the last character pasted, as vim leaves it
+        elseif name == "u" then for _ = 1, math.min(n, 50) do send("CTRL", "z") end
+        elseif name == "<C-r>" then for _ = 1, math.min(n, 50) do send("CTRL SHIFT", "z") end
+        elseif name == "." then
+            local last = M.last
+            if last then M.rec = nil; for _, k in ipairs(last) do press(k) end; M.last = last end
+        elseif name == "i" then insert(); return
+        elseif name == "a" then if not M.visual then send("", "Right") end; insert(); return
+        elseif name == "I" then send("", "Home"); insert(); return
+        elseif name == "A" then send("", "End"); insert(); return
+        elseif name == "o" then send("", "End"); insert(); return     -- no Return from here: press Enter yourself
+        elseif name == "O" then send("", "Home"); insert(); return
+        elseif name == "/" then send("CTRL", "f"); insert(); return
+        elseif name == "H" then send("ALT", "Left")
+        elseif name == "L" then send("ALT", "Right")
+        elseif name == "-" then send("ALT", "Up")
+        end
+        clear(); badge()
+    end
+    M.press = press
+
+    local function bind(keys, name, opts)
+        local h = hl.bind(keys, function() press(name); go() end, opts)
+        h:set_enabled(false); normal[#normal + 1] = h
+    end
+    local rep = { repeating = true }
+    local REPEAT = { h = 1, j = 1, k = 1, l = 1, w = 1, b = 1, e = 1, x = 1, u = 1, p = 1 }
+    for c in ("abcdefghijklmnopqrstuvwxyz"):gmatch(".") do
+        bind(c:upper(), c, REPEAT[c] and rep or nil)
+        bind("SHIFT + " .. c:upper(), c:upper(), c == "x" and rep or nil)
+    end
+    for d = 0, 9 do bind(tostring(d), tostring(d)) end
+    bind("SHIFT + 4", "$"); bind("SHIFT + 6", "^"); bind("SLASH", "/"); bind("PERIOD", "."); bind("MINUS", "-")
+    bind("SHIFT + BRACKETLEFT", "{", rep); bind("SHIFT + BRACKETRIGHT", "}", rep)
+    bind("CTRL + D", "<C-d>", rep); bind("CTRL + U", "<C-u>", rep); bind("CTRL + R", "<C-r>")
+    bind("BACKSPACE", "h", rep)
+    -- The rest of the typing keys do nothing in Normal mode, rather than type.
+    for _, k in ipairs({ "SHIFT + 1", "SHIFT + 2", "SHIFT + 3", "SHIFT + 5", "SHIFT + 7", "SHIFT + 8", "SHIFT + 9", "SHIFT + 0",
+                         "EQUAL", "SHIFT + EQUAL", "SHIFT + MINUS", "BRACKETLEFT", "BRACKETRIGHT", "BACKSLASH", "SHIFT + BACKSLASH",
+                         "SEMICOLON", "SHIFT + SEMICOLON", "APOSTROPHE", "SHIFT + APOSTROPHE", "COMMA", "SHIFT + COMMA",
+                         "SHIFT + PERIOD", "SHIFT + SLASH", "GRAVE", "SHIFT + GRAVE" }) do
+        bind(k, "nop")
+    end
+
+    local function focus()
+        local w = hl.get_active_window()
+        local ok = w and eligible(w) and on()
+        M.addr = ok and w.address or nil
+        if ok and M.ctx[w.address] == nil then M.ctx[w.address] = files(w) and "list" or "text" end
+        M.visual = false; M.one = false; clear()
+        if esc then esc:set_enabled(ok and true or false) end
+        enable(ok and M.modes[w.address] == true)
+        badge()
+    end
+    esc = hl.bind("ESCAPE", function()
+        if not M.addr then return end
+        if not M.modes[M.addr] then               -- into Normal mode; the app doesn't see this one
+            if not hands() then                    -- no keyboard to press keys with: Escape stays Escape
+                return hl.dispatch(hl.dsp.send_shortcut({ mods = "", key = "Escape", window = "activewindow" }))
+            end
+            M.modes[M.addr] = true; M.visual = false; clear(); enable(true)
+            local w = hl.get_active_window()
+            if files(w) then M.ctx[M.addr] = M.typed[M.addr] and "text" or "list" end     -- back from typing: it was in a field
+            M.typed[M.addr] = nil
+            return badge()
+        end
+        if M.one then M.one = false; enable(true); send("", "Left"); go(); return badge() end
+        if M.visual then M.visual = false; send("", "Left"); go(); clear(); return badge() end
+        if pending() ~= "" then clear(); return badge() end
+        send("", "Escape"); go()                  -- nothing pending: the app's Escape
+        if files(hl.get_active_window()) then M.ctx[M.addr] = "list"; badge() end           -- which closes the field
+    end)
+    esc:set_enabled(false)
+
+    hl.on("window.active", focus)
+    -- A window that is gone takes its mode with it (addresses get used again).
+    local function forget()
+        hl.timer(function()
+            local live = {}
+            local ctx = {}
+            for _, w in ipairs(hl.get_windows() or {}) do live[w.address] = M.modes[w.address]; ctx[w.address] = M.ctx[w.address] end
+            M.modes = live; M.ctx = ctx
+        end, { timeout = 60, type = "oneshot" })
+    end
+    hl.on("window.destroy", forget); hl.on("window.close", forget)
+    -- r: one key goes to the app, then Normal mode again.
+    hl.on("input.keyboard.key", function(code, _, state)
+        if code == 36 and state == 1 and M.addr and M.ctx[M.addr] == "text" and files(hl.get_active_window()) then
+            M.ctx[M.addr] = "list"; M.typed[M.addr] = nil       -- Return: the field (rename, search, path) is done
+        end
+        if MODKEY[code] then
+            mods[code] = state == 1 or nil
+            if state == 0 then go() end
+        end
+        if not M.one or state ~= 1 then return end
+        if code == 50 or code == 62 or code == 37 or code == 105 or code == 64 or code == 108 or code == 133 or code == 134 or code == 9 then return end   -- modifiers, Escape
+        if code == 113 or code == 114 or code == 111 or code == 116 or code == 110 or code == 115 then return end   -- the arrows we press ourselves
+        M.one = false
+        hl.timer(function() if M.addr and M.modes[M.addr] then enable(true); send("", "Left"); go(); badge() end end, { timeout = 40, type = "oneshot" })
+    end)
+    focus()
+end
+
+return M
