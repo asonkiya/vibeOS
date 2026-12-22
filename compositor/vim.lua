@@ -2,12 +2,17 @@
 -- translating them into the keys every app already understands. Loaded by
 -- hyprland.lua: `dofile(".../vim.lua").setup({ qs = ... })`.
 --
--- Web pages and Electron windows have the real thing (bus/vim-page.js with a
--- Neovim engine). A native app's text can't be read or written from outside:
--- GTK 4 reports no focus over AT-SPI, and the input-method slot, which would
--- give both, belongs to fcitx5. So here hjkl become arrows, w/b Ctrl+arrows,
--- d a selection that is cut, and so on; what can't be known can't be done:
--- f/t, text objects other than a word, registers.
+-- Two ways, by what has the focus:
+--   * a one-line text field (an entry, a search or rename box, an address
+--     bar): real Neovim, through apps/vibeos-ime, our input method, which can
+--     see the field's text and rewrite it. Everything works there: ciw, f/t,
+--     dt), text objects, registers, . and undo. jk leaves Insert mode too.
+--   * everything else (lists, multi-line views, where an input method is
+--     only shown a few words around the cursor): the translation below.
+--     hjkl become arrows, w/b Ctrl+arrows, d a selection that is cut, and so
+--     on; what can't be known can't be done: f/t, text objects other than a
+--     word, registers.
+-- Web pages and Electron windows have their own layer (bus/vim-page.js).
 --
 -- Escape in a native window enters Normal mode for that window and is not
 -- passed on; the mode stays with the window until i, a, A, I, o, s or c. In
@@ -32,7 +37,7 @@
 --
 -- Editing this file: Hyprland only runs it on a config reload
 -- (compositor/reload-watch.sh does that on save; `hyprctl reload` by hand).
-local M = { modes = {}, ctx = {}, typed = {}, addr = nil, count = "", op = nil, g = false, obj = nil, visual = false, last = nil, rec = nil, one = false }
+local M = { modes = {}, ctx = {}, typed = {}, field = false, estatus = nil, addr = nil, count = "", op = nil, g = false, obj = nil, visual = false, last = nil, rec = nil, one = false }
 
 -- File managers and file dialogs. Nothing outside an app can tell whether the
 -- focus is in a list of files or in a text field, and dd must not mean "select
@@ -57,6 +62,7 @@ end
 function M.setup(o)
     local qs, home = o.qs, os.getenv("HOME") or ""
     local normal, esc = {}, nil
+    local ask
 
     local function on()
         local s = read(home .. "/.config/vibeos/settings.json") or ""
@@ -67,7 +73,43 @@ function M.setup(o)
         for _, p in ipairs(FILES) do if c:find(p) then return true end end
         return false
     end
-    local function listy() return M.addr and M.ctx[M.addr] == "list" end
+    -- apps/vibeos-ime, the input method: when it runs it says whether the focus
+    -- is in a text field (VibeVim.field), and then that field's keys are its
+    -- business, with real Neovim behind them, and a file manager's list is
+    -- known to be a list. Without it, everything below is translated, and the
+    -- file manager guess (FILES) stands in.
+    local rundir = (os.getenv("XDG_RUNTIME_DIR") or "/run/user/1000") .. "/vibeos"
+    local imeAt, imeUp = 0, false
+    local function ime()
+        local now = os.time()
+        if now - imeAt >= 2 then
+            imeAt = now
+            local pid = (read(rundir .. "/ime.pid") or ""):gsub("%s", "")
+            local f = pid ~= "" and io.open("/proc/" .. pid .. "/stat")
+            if f then f:close() end
+            imeUp = f ~= nil and f ~= false
+        end
+        return imeUp
+    end
+    local held, tokens = {}, {}                 -- real modifier keys that are down; keys waiting for them
+    local function engineFlush()
+        if #tokens == 0 or next(held) then return end
+        local f = io.open(rundir .. "/vimkeys", "a")
+        if f then f:write(table.concat(tokens, "\n") .. "\n"); f:close() end
+        tokens = {}
+    end
+    local function engine(token)                -- a key for the field, in Neovim's notation
+        tokens[#tokens + 1] = token             -- (it waits for Shift or Ctrl to come up, like the keys below:
+        engineFlush()                           -- the cursor is moved with arrow keys, and Shift would make them select)
+    end
+    -- M.field: false (no text field has the focus), "text" (one has), "engine"
+    -- (and the input method can see all of its text, so Neovim edits it).
+    local function fielded() return M.field == "engine" and M.addr and M.modes[M.addr] and ime() end
+    local function listy()
+        if not M.addr then return false end
+        if ime() then return files(hl.get_active_window()) and not M.field end
+        return M.ctx[M.addr] == "list"
+    end
     local function eligible(w)
         if not w or not w.class or w.class == "" then return false end
         local c = w.class:lower()
@@ -95,7 +137,7 @@ function M.setup(o)
     -- would arrive as Ctrl+Shift+End and select. Keys wait for the real
     -- modifiers to come up.
     local MODKEY = { [50] = true, [62] = true, [37] = true, [105] = true, [64] = true, [108] = true }
-    local mods = {}
+    local mods = held
     local function go()
         if #out == 0 or next(mods) then return end
         local f = io.open(dir .. "/keys", "a")
@@ -118,7 +160,11 @@ function M.setup(o)
     end
     local function badge()
         local w, mode = hl.get_active_window(), "insert"
-        if w and M.modes[w.address] then mode = M.visual and "visual" or (M.ctx[w.address] == "list" and "files" or "normal") end
+        local shownPending = nil
+        if w and M.modes[w.address] then
+            if fielded() then mode = M.estatus and M.estatus[1] or "normal"; shownPending = M.estatus and M.estatus[2] or ""
+            else mode = M.visual and "visual" or (listy() and "files" or "normal") end
+        end
         local x, y = 0, 0
         if w and w.at and w.size then
             x = math.floor((w.at.x or w.at[1] or 0) + (w.size.x or w.size[1] or 0))
@@ -126,7 +172,7 @@ function M.setup(o)
             local mon = hl.get_active_monitor()       -- the shell places it on the screen, from the screen's corner
             if mon then x = x - math.floor(mon.x or 0); y = y - math.floor(mon.y or 0) end
         end
-        want = string.format("%s '%s' %d %d", mode, pending(), x, y)
+        want = string.format("%s '%s' %d %d", mode, (shownPending or pending()):gsub("'", ""), x, y)
         paint()
     end
     local function enable(yes) for _, h in ipairs(normal) do h:set_enabled(yes) end end
@@ -134,6 +180,7 @@ function M.setup(o)
     local function clear() M.count = ""; M.op = nil; M.g = false; M.obj = nil; M.rec = nil end
     local function leave()                    -- back to typing
         if M.addr then M.modes[M.addr] = nil; M.typed[M.addr] = true end
+        if M.field and ime() then engine("@typing") end
         M.visual = false; clear(); enable(false); badge()
     end
     local insert = leave
@@ -216,6 +263,7 @@ function M.setup(o)
             elseif name == "H" then send("ALT", "Left")
             elseif name == "L" then send("ALT", "Right")
             elseif name == "-" then send("ALT", "Up")
+            elseif name == "<Space>" then send("", "space")
             end
             clear(); return badge()
         end
@@ -227,8 +275,8 @@ function M.setup(o)
                 send("", "Home")
                 if n > 1 then move(MOVE.j, n - 1, true) end
                 send("SHIFT", "End")
+                if op == "d" then send("SHIFT", "Right") end      -- and its line break, where there is a line below
                 finish(op); if op ~= "c" then changed() end
-                if op == "d" then send("SHIFT", "Right"); erase() end      -- and the line itself, where there is another below
             elseif m then
                 if op == "c" and m == "w" then m = "e" end      -- cw changes the word, not the space after it
                 move(m, n, true); finish(op); if op ~= "c" then changed() end
@@ -276,13 +324,19 @@ function M.setup(o)
         elseif name == "H" then send("ALT", "Left")
         elseif name == "L" then send("ALT", "Right")
         elseif name == "-" then send("ALT", "Up")
+        elseif name == "<Space>" then send("", "space")         -- the app's own Space (select, preview)
         end
         clear(); badge()
     end
     M.press = press
 
+    local TOKEN = { ["<"] = "<lt>", ["|"] = "<Bar>", ["\\"] = "<Bslash>" }
     local function bind(keys, name, opts)
-        local h = hl.bind(keys, function() press(name); go() end, opts)
+        local h = hl.bind(keys, function()
+            if M.wait then M.wait[#M.wait + 1] = name; return end        -- until we know whose keys these are
+            if fielded() then return engine(TOKEN[name] or name) end     -- a text field: Neovim's
+            press(name); go()
+        end, opts)
         h:set_enabled(false); normal[#normal + 1] = h
     end
     local rep = { repeating = true }
@@ -296,22 +350,34 @@ function M.setup(o)
     bind("SHIFT + BRACKETLEFT", "{", rep); bind("SHIFT + BRACKETRIGHT", "}", rep)
     bind("CTRL + D", "<C-d>", rep); bind("CTRL + U", "<C-u>", rep); bind("CTRL + R", "<C-r>")
     bind("BACKSPACE", "h", rep)
-    -- The rest of the typing keys do nothing in Normal mode, rather than type.
-    for _, k in ipairs({ "SHIFT + 1", "SHIFT + 2", "SHIFT + 3", "SHIFT + 5", "SHIFT + 7", "SHIFT + 8", "SHIFT + 9", "SHIFT + 0",
-                         "EQUAL", "SHIFT + EQUAL", "SHIFT + MINUS", "BRACKETLEFT", "BRACKETRIGHT", "BACKSLASH", "SHIFT + BACKSLASH",
-                         "SEMICOLON", "SHIFT + SEMICOLON", "APOSTROPHE", "SHIFT + APOSTROPHE", "COMMA", "SHIFT + COMMA",
-                         "SHIFT + PERIOD", "SHIFT + SLASH", "GRAVE", "SHIFT + GRAVE" }) do
-        bind(k, "nop")
+    -- The rest of the typing keys: Neovim's in a text field, nothing elsewhere (rather than type).
+    for k, name in pairs({ ["SHIFT + 1"] = "!", ["SHIFT + 2"] = "@", ["SHIFT + 3"] = "#", ["SHIFT + 5"] = "%", ["SHIFT + 7"] = "&",
+                           ["SHIFT + 8"] = "*", ["SHIFT + 9"] = "(", ["SHIFT + 0"] = ")", EQUAL = "=", ["SHIFT + EQUAL"] = "+",
+                           ["SHIFT + MINUS"] = "_", BRACKETLEFT = "[", BRACKETRIGHT = "]", BACKSLASH = "\\", ["SHIFT + BACKSLASH"] = "|",
+                           SEMICOLON = ";", ["SHIFT + SEMICOLON"] = ":", APOSTROPHE = "'", ["SHIFT + APOSTROPHE"] = '"', COMMA = ",",
+                           ["SHIFT + COMMA"] = "<", ["SHIFT + PERIOD"] = ">", ["SHIFT + SLASH"] = "?", GRAVE = "`", ["SHIFT + GRAVE"] = "~" }) do
+        bind(k, name)
     end
+    bind("SPACE", "<Space>")
 
     local function focus()
         local w = hl.get_active_window()
         local ok = w and eligible(w) and on()
         M.addr = ok and w.address or nil
         if ok and M.ctx[w.address] == nil then M.ctx[w.address] = files(w) and "list" or "text" end
-        M.visual = false; M.one = false; clear()
+        M.visual = false; M.one = false; M.wait = nil; clear()
         if esc then esc:set_enabled(ok and true or false) end
         enable(ok and M.modes[w.address] == true)
+        badge()
+    end
+    -- Entering Normal mode with a text field focused: the input method is asked
+    -- whether it can see the field's whole text ("@enter"; it answers with
+    -- VibeVim.probe). Keys typed before the answer wait for it.
+    ask = function()
+        if M.field == "engine" then engine("@enter"); return badge() end
+        M.wait = {}
+        engine("@enter")
+        hl.timer(function() if M.wait then VibeVim.probe(false) end end, { timeout = 600, type = "oneshot" })
         badge()
     end
     esc = hl.bind("ESCAPE", function()
@@ -320,12 +386,15 @@ function M.setup(o)
             if not hands() then                    -- no keyboard to press keys with: Escape stays Escape
                 return hl.dispatch(hl.dsp.send_shortcut({ mods = "", key = "Escape", window = "activewindow" }))
             end
-            M.modes[M.addr] = true; M.visual = false; clear(); enable(true)
+            M.modes[M.addr] = true; M.visual = false; M.estatus = nil; clear(); enable(true)
+            if M.field and ime() then return ask() end                      -- a text field: can Neovim have it?
             local w = hl.get_active_window()
             if files(w) then M.ctx[M.addr] = M.typed[M.addr] and "text" or "list" end     -- back from typing: it was in a field
             M.typed[M.addr] = nil
             return badge()
         end
+        if M.wait then return end
+        if fielded() then return engine("@esc") end       -- pending: Neovim's Escape; otherwise the app's
         if M.one then M.one = false; enable(true); send("", "Left"); go(); return badge() end
         if M.visual then M.visual = false; send("", "Left"); go(); clear(); return badge() end
         if pending() ~= "" then clear(); return badge() end
@@ -333,6 +402,35 @@ function M.setup(o)
         if files(hl.get_active_window()) then M.ctx[M.addr] = "list"; badge() end           -- which closes the field
     end)
     esc:set_enabled(false)
+
+    -- What apps/vibeos-ime tells us (it runs these through Hyprland's socket).
+    local function settle(yes)                 -- the answer to ask(): the keys typed meanwhile go where they belong
+        local q = M.wait
+        M.wait = nil
+        if yes then M.field = "engine" end
+        for _, name in ipairs(q or {}) do
+            if yes then engine(TOKEN[name] or name) else press(name) end
+        end
+        if not yes then go() end
+        badge()
+    end
+    VibeVim = {
+        field = function(kind)                 -- the focus is in a text field ("text"), or isn't (false)
+            M.field = kind or false
+            M.estatus = nil
+            if M.wait and not M.field then settle(false) end
+            if M.field and M.addr and M.modes[M.addr] and not M.wait then ask() end   -- already in Normal mode: offer it the field
+            badge()
+        end,
+        probe = function(yes) settle(yes and true or false) end,   -- it can (or can't) see the whole text
+        insert = function() leave() end,       -- Neovim went to Insert mode (i, a, cw...): typing is the app's
+        normal = function()                    -- jk was typed in a field: as Escape there
+            if not M.addr or M.modes[M.addr] then return end
+            M.modes[M.addr] = true; M.visual = false; M.estatus = nil; clear(); enable(true)
+            ask()
+        end,
+        status = function(mode, keys) M.estatus = { mode, keys or "" }; badge() end,
+    }
 
     hl.on("window.active", focus)
     -- A window that is gone takes its mode with it (addresses get used again).
@@ -352,7 +450,7 @@ function M.setup(o)
         end
         if MODKEY[code] then
             mods[code] = state == 1 or nil
-            if state == 0 then go() end
+            if state == 0 then go(); engineFlush() end
         end
         if not M.one or state ~= 1 then return end
         if code == 50 or code == 62 or code == 37 or code == 105 or code == 64 or code == 108 or code == 133 or code == 134 or code == 9 then return end   -- modifiers, Escape

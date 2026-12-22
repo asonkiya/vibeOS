@@ -26,7 +26,7 @@ KEYS = {"Left": 105, "Right": 106, "Up": 103, "Down": 108, "Home": 102, "End": 1
         "BackSpace": 14, "space": 57, "Escape": 1, "Insert": 110, "Tab": 15, "F2": 60,
         "x": 45, "c": 46, "v": 47, "z": 44, "f": 33, "a": 30}
 MODS = {"S": 1, "C": 4, "A": 8}           # xkb's real modifier bits: Shift, Control, Mod1
-GAP = 0.004                               # seconds between a key going down and coming up (see press)
+GAP = 0.0015                              # seconds between a key going down and coming up (see press)
 
 def run_dir():
     d = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "vibeos")

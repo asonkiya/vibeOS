@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""vibeOS's input method: real Neovim editing in native apps' text fields.
+
+A Wayland input method (zwp_input_method_v2, spoken raw, no dependencies) is
+the one thing every toolkit tells, without being asked, what it needs to know
+to edit a text field from outside: that a field has focus, what kind it is, the
+text around the cursor and where the cursor and selection are. And it may
+delete text around the cursor and insert text there. There is one such slot
+per seat; Omarchy's fcitx5 (emoji, compose, Chinese/Japanese/Korean input) had
+it and is switched off for this (install.sh), the owner's decision 2026-12-22.
+
+What this does with it:
+  * tells compositor/vim.lua whether the focus is in a text field
+    (`VibeVim.field(true)`), so its keys go here instead of being translated,
+    and so a file manager's list is known to be a list;
+  * takes the Normal-mode keys vim.lua appends to $XDG_RUNTIME_DIR/vibeos/vimkeys,
+    hands them with the field's text to the vim engine (apps/vim-engine.lua, on
+    the bus), and makes the field match the answer: delete + insert through the
+    input method for the changed stretch, arrow keys (through apps/vibeos-keys)
+    for the cursor and the selection.
+It never types on its own, and never grabs the keyboard: in Insert mode keys go
+to the app as they always did. Password and PIN fields are never read.
+
+Only one-line fields whose whole text we can see get this (entries, search and
+rename boxes, address bars): see Daemon.complete. Multi-line views are left to
+vim.lua's key translation.
+One instance (flock); started by compositor/restart-shell.sh.
+"""
+import ctypes, fcntl, json, os, select, socket, struct, sys, time
+
+JK = float(os.environ.get("VIBEOS_JK_SECONDS", "0.3"))    # how quickly k must follow j (the owner's timeoutlen)
+SECRET = {8, 9, 13}                       # content purposes left alone: password, pin, terminal
+
+def run_dir():
+    d = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "vibeos")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+def log(*a): print("vibeos-ime:", *a, file=sys.stderr, flush=True)
+def jk_on():
+    try: s = json.load(open(os.path.expanduser("~/.config/vibeos/settings.json")))
+    except (OSError, ValueError): return True
+    return s.get("vim", True) and s.get("vimJk", True) and s.get("vimNative", True)
+DEBUG = bool(os.environ.get("VIBEOS_IME_DEBUG"))
+def dbg(*a):
+    if DEBUG: log(f"{time.time() % 100:6.3f}", *a)
+
+def msg(obj, op, payload=b""): return struct.pack("<IHH", obj, op, 8 + len(payload)) + payload
+def wstr(s):
+    b = s.encode() + b"\0"
+    return struct.pack("<I", len(b)) + b + b"\0" * (-len(b) % 4)
+def rstr(d, o):
+    n, = struct.unpack_from("<I", d, o)
+    return d[o + 4:o + 4 + max(n - 1, 0)], o + 4 + ((n + 3) & ~3)
+def u16(text, i): return len(text[:i].encode("utf-16-le")) // 2          # code points -> UTF-16 units (the engine's)
+def from_u16(text, u):
+    n = 0
+    for i, ch in enumerate(text):
+        if n >= u: return i
+        n += 2 if ord(ch) > 0xFFFF else 1
+    return len(text)
+
+class Ime:
+    """The input method object and what the focused field last told it."""
+    def __init__(self):
+        path = os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ.get("WAYLAND_DISPLAY", "wayland-1"))
+        self.s = socket.socket(socket.AF_UNIX); self.s.connect(path)
+        self.buf = b""
+        self.s.sendall(msg(1, 1, struct.pack("<I", 2)) + msg(1, 0, struct.pack("<I", 3)))   # get_registry -> 2, sync -> 3
+        found, listed = {}, False
+        self.active = False; self.text = None; self.cur = self.anc = 0; self.purpose = 0
+        self.serial = 0; self.gen = 0; self.im = None
+        self.next = {}                        # state arriving, applied at `done`
+        while not listed:
+            for obj, op, body in self.read():
+                if obj == 2 and op == 0:
+                    name, = struct.unpack_from("<I", body); iface, _ = rstr(body, 4); found[iface.decode()] = name
+                elif obj == 3: listed = True
+        if "zwp_input_method_manager_v2" not in found: sys.exit("vibeos-ime: the compositor has no input-method support")
+        seat, mgr, self.im = 4, 5, 6
+        self.s.sendall(msg(2, 0, struct.pack("<I", found["wl_seat"]) + wstr("wl_seat") + struct.pack("<II", 1, seat)))
+        self.s.sendall(msg(2, 0, struct.pack("<I", found["zwp_input_method_manager_v2"]) + wstr("zwp_input_method_manager_v2") + struct.pack("<II", 1, mgr)))
+        self.s.sendall(msg(mgr, 0, struct.pack("<II", seat, self.im)))                       # get_input_method
+
+    def read(self):
+        d = self.s.recv(65536)
+        if not d: sys.exit(0)                 # the compositor went away
+        self.buf += d
+        out = []
+        while len(self.buf) >= 8:
+            obj, op, size = struct.unpack_from("<IHH", self.buf)
+            if len(self.buf) < size: break
+            body, self.buf = self.buf[8:size], self.buf[size:]
+            if obj == 1 and op == 0: sys.exit("vibeos-ime: " + rstr(body, 8)[0].decode("utf-8", "replace"))
+            out.append((obj, op, body))
+        return out
+
+    def pump(self):
+        """Take what has arrived; True if a `done` (a complete new state) was among it."""
+        done = False
+        for obj, op, body in self.read():
+            if obj != self.im: continue
+            if op == 0: self.next = {"active": True, "text": None, "purpose": 0}; self.gen += 1
+            elif op == 1: self.next = {"active": False, "text": None}
+            elif op == 2:
+                raw, o = rstr(body, 0); c, a = struct.unpack_from("<II", body, o)
+                cp = lambda b: len(raw[:b].decode("utf-8", "ignore"))
+                self.next.update(text=raw.decode("utf-8", "replace"), cur=cp(c), anc=cp(a))
+            elif op == 4: self.next["purpose"] = struct.unpack_from("<II", body)[1]
+            elif op == 5:
+                self.serial += 1; done = True
+                for k, v in self.next.items(): setattr(self, k, v)
+                self.next = {}
+            elif op == 6: sys.exit("vibeos-ime: another input method is running (fcitx5?): systemctl --user disable --now omarchy-fcitx5.service")
+        return done
+
+    def usable(self): return bool(self.active and self.text is not None and self.purpose not in SECRET)
+
+    def replace(self, before, after, text):
+        """Delete `before`/`after` bytes around the cursor and insert text there."""
+        out = b""
+        if before or after: out += msg(self.im, 2, struct.pack("<II", before, after))
+        if text: out += msg(self.im, 0, wstr(text))
+        self.s.sendall(out + msg(self.im, 3, struct.pack("<I", self.serial)))               # commit
+
+class Daemon:
+    def __init__(self):
+        self.dir = run_dir()
+        self.ime = Ime()
+        self.bus = None; self.busbuf = b""
+        self.seq = 0; self.emode = "n"; self.pending = ""; self.field = None
+        self.last = None                      # (text, cur, anc) as we last left the field
+        self.told = None
+        self.keys = open(os.path.join(self.dir, "keys"), "ab", buffering=0)                  # apps/vibeos-keys presses these
+        path = os.path.join(self.dir, "vimkeys")
+        self.inbox = open(path, "w+b", buffering=0); os.chmod(path, 0o600)
+        libc = ctypes.CDLL(None, use_errno=True)
+        self.ino = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        libc.inotify_add_watch(self.ino, path.encode(), 0x2)
+        self.partial = b""
+        self.whole = None                     # is the text we are shown all of the field's text? (see complete)
+        self.typing = True                    # Insert mode, as far as we know: keys are the app's
+        self.jk = None                        # (text, cursor, when) right after a j was typed
+        self.seen = (None, 0)
+        open(os.path.join(self.dir, "ime.pid"), "w").write(str(os.getpid()))
+
+    # --- the compositor's Lua (compositor/vim.lua) ---------------------------
+    def lua(self, code):
+        try:
+            s = socket.socket(socket.AF_UNIX)
+            s.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], "hypr", os.environ["HYPRLAND_INSTANCE_SIGNATURE"], ".socket.sock"))
+            s.sendall(("/eval " + code).encode()); s.recv(64); s.close()
+        except OSError as e: log("hyprland:", e)
+    def tell(self):
+        now = (self.ime.usable(), self.ime.gen if self.ime.usable() else 0)
+        if now != self.told:
+            self.told = now
+            self.typing = True; self.jk = None; self.seen = (self.ime.text, self.ime.cur)   # a new field starts in Insert mode
+            if not now[0]: self.emode, self.pending = "n", ""
+            self.whole = None
+            self.lua(f"if VibeVim then VibeVim.field({'\"text\"' if now[0] else 'false'}) end")
+    def status(self):
+        v = self.emode[:1] in ("v", "V", "\x16")
+        mode = "visual" if v else "normal"
+        self.lua(f"if VibeVim then VibeVim.status({json.dumps(mode)}, {json.dumps(self.pending or '')}) end")
+
+    def watch_jk(self):
+        """jk typed quickly in Insert mode is Escape (the owner's Neovim mapping): take the two letters back out."""
+        ime = self.ime
+        text, cur = ime.text, ime.cur
+        if (text, cur) == self.seen: return           # the same report again (a field tells us twice)
+        before, self.seen = self.seen, (text, cur)
+        if not (self.typing and ime.usable() and ime.anc == cur and before[0] is not None): self.jk = None; return
+        typed = lambda ch: cur >= 1 and len(text) == len(before[0]) + 1 and text[:cur - 1] == before[0][:cur - 1] and text[cur - 1] == ch and text[cur:] == before[0][cur - 1:]
+        if self.jk and typed("k") and before == self.jk[:2] and time.time() - self.jk[2] < JK and jk_on():
+            self.jk = None
+            ime.replace(len("jk"), 0, "")
+            self.settle(lambda: ime.text is not None and len(ime.text) == len(text) - 2, 0.3)
+            self.seen = (ime.text, ime.cur)
+            return self.lua("if VibeVim then VibeVim.normal() end")
+        if self.jk and typed("k"): dbg("jk too slow or changed:", round(time.time() - self.jk[2], 3), "s")
+        self.jk = (text, cur, time.time()) if typed("j") else None
+
+    # --- pressing keys, and waiting for the field to say what they did -------
+    def press(self, lines):
+        if lines: self.keys.write(("\n".join(lines) + "\n").encode())
+    def settle(self, want=None, timeout=0.25):
+        """Wait for the field's next report (or until `want()` holds)."""
+        end = time.time() + timeout
+        while time.time() < end:
+            r, _, _ = select.select([self.ime.s], [], [], max(0, end - time.time()))
+            if r and self.ime.pump() and (want is None or want()): return True
+        return False
+
+    def complete(self):
+        """Is the text around the cursor the whole of a one-line field?
+
+        A multi-line view (GtkTextView, most editors) shows an input method only
+        a few words either side of the cursor, a window that moves with it, and
+        nothing says so. Neovim can't edit a document through a keyhole (0 would
+        go to the keyhole's edge, dd would delete what happens to be in view), so
+        those are left to vim.lua's key translation. The test: select to the
+        line's end, then to its start; if nothing new comes into view either
+        way, and each stops at the text's own edge, we have it all. A cursor key
+        afterwards puts the cursor back where it was."""
+        ime = self.ime
+        if ime.anc != ime.cur:                         # something is selected (a rename box selects the name): let go of it,
+            self.press(["- Right" if ime.cur > ime.anc else "- Left"])   # the cursor staying at its end
+            self.settle(lambda: ime.anc == ime.cur, 0.3)
+        text, cur = ime.text, ime.cur
+        if "\n" in text or len(text.encode()) > 3500 or ime.anc != cur: return False
+        ok = True
+        for keys, edge, back in ((["S End"], len(text), "- Left"), (["S Home"], 0, "- Right")):
+            if edge == cur: continue                   # already there: nothing to select, nothing to learn this way
+            self.press(keys)
+            self.settle(lambda: ime.anc != ime.cur, 0.3)
+            ok = ok and ime.text == text and ime.cur == edge and ime.anc == cur
+            self.press([back]); self.settle(lambda: ime.anc == ime.cur, 0.3)
+            if not ok: break
+        return ok and ime.text == text and ime.cur == cur
+
+    # --- the engine, over the bus ---------------------------------------------
+    def connect(self):
+        try:
+            s = socket.socket(socket.AF_UNIX)
+            s.connect(os.path.join(self.dir, "bus.sock")); self.bus = s; self.busbuf = b""
+        except OSError: self.bus = None
+    def ask(self, m, timeout=0.5):
+        if not self.bus: self.connect()
+        if not self.bus: return None
+        self.seq += 1
+        m.update(v=0, type="vim", field=self.field, seq=self.seq, reply="bus")
+        m["from"] = "ime"
+        try: self.bus.sendall(json.dumps(m, separators=(",", ":")).encode() + b"\n")
+        except OSError: self.bus = None; return None
+        end, soft = time.time() + timeout, None
+        while time.time() < end:
+            r, _, _ = select.select([self.bus, self.ime.s], [], [], max(0, end - time.time()))
+            if self.ime.s in r: self.ime.pump()
+            if self.bus in r:
+                try: d = self.bus.recv(1 << 20)
+                except OSError: d = b""
+                if not d: self.bus = None; return soft
+                self.busbuf += d
+                *lines, self.busbuf = self.busbuf.split(b"\n")
+                for line in lines:
+                    if b'"vim-state"' not in line: continue
+                    try: x = json.loads(line)
+                    except ValueError: continue
+                    st = x.get("state") or {}
+                    if x.get("to") != "ime" or st.get("seq") != self.seq: continue
+                    if st.get("waiting"): soft = st; end = min(end, time.time() + 0.05); continue   # mid-command: nothing more will come
+                    return st
+        return soft
+
+    # --- making the field match the engine ------------------------------------
+    def route(self, text, cur, target):
+        """Keys that move the cursor from cur to target (code points in text), few of them, and not fooled by wrapped lines."""
+        if cur == target: return []
+        ls = lambda i: text.rfind("\n", 0, i) + 1
+        le = lambda i: (text.find("\n", i) + 1 or len(text) + 1) - 1
+        out = []
+        while ls(cur) != ls(target):                   # line by line: to the end and one right, or the start and one left
+            if target > cur: out += ["- End", "- Right"]; cur = le(cur) + 1
+            else: out += ["- Home", "- Left"]; cur = ls(cur) - 1
+            if len(out) > 400: return out
+        a, b = ls(target), le(target)
+        steps = min((abs(target - cur), 0), (1 + target - a, 1), (1 + b - target, 2))
+        if steps[1] == 0: out += ["- Right" if target > cur else "- Left"] * abs(target - cur)
+        elif steps[1] == 1: out += ["- Home"] + ["- Right"] * (target - a)
+        else: out += ["- End"] + ["- Left"] * (b - target)
+        return out[:600]
+
+    def apply(self, st):
+        ime = self.ime
+        if st is None: return
+        if st.get("resync"):
+            st = self.ask({"op": "sync", "text": ime.text, "cursor": u16(ime.text, ime.cur)})
+            if not st or st.get("resync"): return
+        if st.get("waiting"):
+            self.pending = st.get("pending") or "…"; return self.status()
+        if st.get("error") or not ime.usable(): return
+        want = st.get("text")
+        dbg("apply mode", st.get("mode"), "cursor", st.get("cursor"), "sel", st.get("sel"), "text", None if want is None else len(want), "pending", st.get("pending"))
+        if ime.anc != ime.cur and (want is not None or not st.get("sel")):   # a selection in the way: put the cursor at its start
+            self.press(["- Left"]); self.settle(lambda: ime.anc == ime.cur)
+        if want is not None and want != ime.text:
+            old, c = ime.text, ime.cur
+            a = 0
+            while a < min(len(old), len(want)) and old[a] == want[a]: a += 1
+            eo, en = len(old), len(want)
+            while eo > a and en > a and old[eo - 1] == want[en - 1]: eo -= 1; en -= 1
+            lo, hi = min(a, c), max(eo, c)             # the stretch to rewrite has to hold the cursor
+            new = want[lo:len(want) - (len(old) - hi)]
+            ime.replace(len(old[lo:c].encode()), len(old[c:hi].encode()), new)
+            ok = self.settle(lambda: ime.text == want, 0.3)
+            dbg("replace before", len(old[lo:c].encode()), "after", len(old[c:hi].encode()), "insert", len(new), "took" if ok else "DID NOT TAKE")
+        self.emode = st.get("mode", "n"); self.pending = st.get("pending") or ""
+        if ime.text is not None:
+            if st.get("sel") and self.emode[:1] != "i":
+                s0, s1 = from_u16(ime.text, st["sel"][0]), from_u16(ime.text, st["sel"][1])
+                if (min(ime.cur, ime.anc), max(ime.cur, ime.anc)) != (s0, s1):
+                    if ime.anc != ime.cur: self.press(["- Left"]); self.settle(lambda: ime.anc == ime.cur)
+                    self.press(self.route(ime.text, ime.cur, s0) + ["S Right"] * min(s1 - s0, 600))
+                    self.settle(lambda: (min(ime.cur, ime.anc), max(ime.cur, ime.anc)) == (s0, s1), 0.4)
+            elif "cursor" in st:
+                target = from_u16(ime.text, st["cursor"])
+                keys = self.route(ime.text, ime.cur, target)
+                if keys:
+                    self.press(keys); ok = self.settle(lambda: ime.cur == target and ime.anc == target, 0.4)
+                    dbg("cursor", len(keys), "keys to", target, "ok" if ok else f"MISSED: at {ime.cur}")
+        self.last = (ime.text, ime.cur, ime.anc)
+        if want is not None and ime.text != want:      # the field did something else with it: it is the truth
+            self.ask({"op": "sync", "text": ime.text, "cursor": u16(ime.text, ime.cur)})
+        if self.emode[:1] == "i":
+            self.typing = True; self.seen = (ime.text, ime.cur)
+            self.lua("if VibeVim then VibeVim.insert() end")
+        else: self.status()
+
+    def key(self, tok):
+        ime = self.ime
+        dbg("key", tok, "| field", len(ime.text or ""), "chars, cursor", ime.cur, ime.anc, "usable", ime.usable())
+        if not ime.usable():
+            if tok == "@typing": self.typing = True
+            return
+        if tok == "@typing": self.typing = True; self.seen = (ime.text, ime.cur); return
+        self.typing = False
+        if tok == "@enter":
+            if self.whole is None:
+                self.whole = self.complete()
+                dbg("the whole text" if self.whole else "a window onto more text: left to key translation")
+                self.lua(f"if VibeVim then VibeVim.probe({'true' if self.whole else 'false'}) end")
+            if not self.whole: return
+            self.field = f"ime-{os.getpid()}-{ime.gen}"
+            return self.apply(self.ask({"op": "enter", "text": ime.text, "cursor": u16(ime.text, ime.cur)}))
+        if self.field is None or not self.whole: return
+        idle = self.emode == "n" and not self.pending
+        if tok == "@esc":
+            if idle: return self.press(["- Escape"])   # nothing pending: the app's Escape
+            tok = "<Esc>"
+        m = {"keys": tok}
+        if self.last != (ime.text, ime.cur, ime.anc):  # changed behind our back (a click, the app, undo)
+            m["text"] = ime.text; m["cursor"] = u16(ime.text, ime.cur)
+            if ime.anc != ime.cur: m["anchor"] = u16(ime.text, ime.anc)
+        self.apply(self.ask(m))
+
+    def run(self):
+        self.connect()
+        self.tell()
+        while True:
+            fds = [self.ime.s, self.ino] + ([self.bus] if self.bus else [])
+            r, _, _ = select.select(fds, [], [], 5)
+            if self.ime.s in r:
+                if self.ime.pump():
+                    self.tell()
+                    self.watch_jk()
+            if self.bus and self.bus in r:             # nothing for us outside ask(); keep the socket drained
+                try:
+                    if not self.bus.recv(1 << 20): self.bus = None
+                except OSError: self.bus = None
+            if self.ino in r:
+                try: os.read(self.ino, 4096)
+                except BlockingIOError: pass
+            chunk = self.inbox.read()
+            if chunk:
+                self.partial += chunk
+                *lines, self.partial = self.partial.split(b"\n")
+                for line in lines:
+                    tok = line.decode("utf-8", "replace").strip()
+                    if tok:
+                        try: self.key(tok)
+                        except Exception as e: log("key", tok, e)
+                self.tell()
+            elif self.inbox.tell() > 1 << 20 and not self.partial:
+                self.inbox.truncate(0); self.inbox.seek(0)
+            if not self.bus: self.connect()
+
+def main():
+    lock = open(os.path.join(run_dir(), "ime.lock"), "w")
+    for attempt in range(20):                    # the one before us may still be on its way out
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+        except OSError:
+            if attempt == 19: sys.exit(0)
+            time.sleep(0.1)
+    Daemon().run()
+
+if __name__ == "__main__":
+    try: main()
+    except KeyboardInterrupt: pass

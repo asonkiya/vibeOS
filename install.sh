@@ -33,6 +33,11 @@ command -v gsettings >/dev/null && gsettings set org.gnome.desktop.wm.preference
 # Omarchy's wallpaper engine (owed) runs as a user service and draws over
 # vibeOS's wallpaper (shell/layouts/Wallpaper.qml).
 systemctl --user disable --now owed.service 2>/dev/null || true
+# Omarchy's input method (fcitx5: emoji, compose, Chinese/Japanese/Korean input)
+# holds the one input-method slot; apps/vibeos-ime needs it to edit native
+# apps' text fields with the vim engine. The owner's choice, 2026-12-22.
+# Back: systemctl --user enable --now omarchy-fcitx5.service (and stop vibeos-ime).
+systemctl --user disable --now omarchy-fcitx5.service 2>/dev/null || true
 say "linked GTK 4 style -> $REPO/compositor/gtk.css"
 
 # Terminals and VS Code in the palette (they follow day and night).

@@ -7,6 +7,8 @@
 -- whenever the field changed behind our back), cursor and anchor in UTF-16
 -- units as the DOM counts them. keys: what was typed, in Neovim's notation.
 -- Each field has its own buffer, so undo, marks and the change list are its own.
+-- apps/vibeos-ime (native apps' fields) sends the same with reply = "bus" and
+-- gets { type: "vim-state", to, state } back instead.
 -- The answer goes back as an `eval` of __vibeosVim.state({...}) on the surface:
 --   { field, seq, tick, text?, cursor, cursorEnd, sel?, mode, pending }
 --
@@ -124,6 +126,7 @@ local function send(msg)
 end
 local function answer(m, state)
   state.field = m.field; state.seq = m.seq
+  if m.reply == "bus" then return send({ type = "vim-state", to = m.from, state = state }) end   -- apps/vibeos-ime
   send({ type = "eval", id = m.from or ("web:" .. (m.host or "")), req = "vim-" .. tostring(m.seq),
          code = "globalThis.__vibeosVim&&globalThis.__vibeosVim.state(" .. vim.json.encode(state) .. ")" })
 end
