@@ -30,6 +30,9 @@ LazyLoader {
                    ["Super right-drag", "Resize a window"]]],
       ["Desktops", [["Super 1 – 9", "Go to desktop"], ["Super Alt ← →", "Previous / next desktop"], ["Super Shift 1 – 9", "Move window there"],
                       ["Super W", "The wheel (hold Super, tap a key)"]]],
+      ["Vim, in any text field", [["Esc  or  jk", "Normal mode (i, a, o: back to typing)"], ["ciw  dt)  dd  .  u", "Everything Neovim does"],
+                  ["Space y / Space p", "Yank to, paste from the clipboard"], ["ZZ", "Leave the field"]]],
+      ["Vim, on a page (Esc)", [["j k d u gg G", "Scroll"], ["f / F", "Letters on links (F: new tab)"], ["gi", "First text field"], ["H L  yy", "Back, forward; copy address"]]],
       ["Panels", [["Super C", "Control Center"], ["Super N", "Notification Center"], ["Super Ctrl Q", "Lock screen"],
                   ["Super Ctrl Shift R", "Restart the shell (if it's stuck)"]]],
     ]

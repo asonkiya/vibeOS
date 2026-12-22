@@ -45,6 +45,14 @@ Singleton {
   // tokens.json). "day" / "night": stay there.
   readonly property string appearance: pref("appearance", "auto")
 
+  // Vim keys in text fields everywhere (bus/vim-page.js, apps/vim-engine.lua):
+  // Escape (or jk) in a field enters Normal mode. vimPage: Escape outside a
+  // field turns on page keys (j k d u, f for link letters). Pages read these
+  // from the settings file through bus/vibeos-mods.
+  readonly property bool vim: pref("vim", true)
+  readonly property bool vimPage: pref("vimPage", true)
+  readonly property bool vimJk: pref("vimJk", true)
+
   // The dock along the bottom. Pinned apps: ~/.config/vibeos/dock.json, else layouts/dock.json.
   readonly property bool dock: pref("dock", true)
   readonly property bool dockHide: pref("dockHide", true)           // slides away; the bottom edge brings it back

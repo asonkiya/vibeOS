@@ -19,6 +19,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.join(REPO, "mods")
 DIRS = {ROOT: "web:", os.path.join(ROOT, "app"): "app:"}
 RUNTIME = os.path.join(REPO, "bus", "mod-runtime.js")
+VIM = os.path.join(REPO, "bus", "vim-page.js")
+SETTINGS = os.path.expanduser("~/.config/vibeos/settings.json")
 TOKENS = os.path.join(REPO, "shell", "tokens.json")
 
 def sock_path():
@@ -85,8 +87,17 @@ def tokens_js():
             " if (!s) { s = document.createElement('style'); s.id = 'vibeos-tokens'; (document.head || document.documentElement).appendChild(s); }"
             f" s.textContent = {json.dumps(css)}; }})();\n")
 
+def prefs_js():
+    """The owner's settings a page needs (vim keys), from ~/.config/vibeos/settings.json."""
+    try: s = json.loads(read(SETTINGS) or "{}")
+    except ValueError: s = {}
+    keep = {k: s[k] for k in ("vim", "vimPage", "vimKey", "vimJk") if k in s}
+    return f"globalThis.__vibeosPrefs = {json.dumps(keep)};\n"
+
 def runtime():
-    js = tokens_js() + (read(RUNTIME) or "")
+    # The runtime runs once per page; the vim layer (bus/vim-page.js) replaces
+    # itself each time, so saving it or changing a setting reaches open pages.
+    js = tokens_js() + (read(RUNTIME) or "") + "\n" + prefs_js() + (read(VIM) or "")
     return [{"v": 0, "type": "script", "surface": p + "*", "js": js, "persist": True} for p in ("web:", "app:")]
 
 def current():
@@ -125,10 +136,10 @@ async def main():
         # If a directory itself goes (git stash/checkout can remove it), the
         # watch dies with it: make them again and watch the new ones.
         while True:
-            for d in DIRS: os.makedirs(d, exist_ok=True)
+            for d in (*DIRS, os.path.dirname(SETTINGS)): os.makedirs(d, exist_ok=True)
             p = await asyncio.create_subprocess_exec(
                 "inotifywait", "-mq", "-e", "close_write,moved_to,create,delete,moved_from,delete_self,move_self",
-                "--format", "%w|%e|%f", *DIRS, os.path.dirname(RUNTIME), os.path.dirname(TOKENS), stdout=asyncio.subprocess.PIPE)
+                "--format", "%w|%e|%f", *DIRS, os.path.dirname(RUNTIME), os.path.dirname(TOKENS), os.path.dirname(SETTINGS), stdout=asyncio.subprocess.PIPE)
             while line := await p.stdout.readline():
                 d, events, f = line.decode().rstrip("\n").split("|", 2)
                 d = d.rstrip("/")
@@ -136,7 +147,10 @@ async def main():
                     if f == os.path.basename(TOKENS) and "DELETE" not in events: await send(runtime())
                     continue
                 if d == os.path.dirname(RUNTIME):   # bus/: only the runtime matters
-                    if f == os.path.basename(RUNTIME) and "DELETE" not in events: await send(runtime())
+                    if f in (os.path.basename(RUNTIME), os.path.basename(VIM)) and "DELETE" not in events: await send(runtime())
+                    continue
+                if d == os.path.dirname(SETTINGS):
+                    if f == os.path.basename(SETTINGS) and "DELETE" not in events: await send(runtime())
                     continue
                 if "DELETE_SELF" in events or "MOVE_SELF" in events:
                     p.kill(); break

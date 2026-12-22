@@ -1,0 +1,9 @@
+#!/bin/sh
+# The vim engine for text fields everywhere: one headless Neovim on the vibeOS
+# bus (apps/vim-engine.lua says what it speaks). Pages hand it a field's text
+# and the keys typed in Normal mode; it answers with the text and cursor.
+# One instance (flock). Started by compositor/restart-shell.sh.
+repo=$(cd "$(dirname "$0")/.." && pwd)
+dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/vibeos
+mkdir -p "$dir"
+exec flock -n "$dir/vim.lock" nvim --headless --clean -n -i NONE -S "$repo/apps/vim-engine.lua" </dev/null

@@ -96,6 +96,7 @@ function attach(app, info) {
 function fromPage(t, payload) {
   let msg; try { msg = JSON.parse(payload); } catch { return; }
   if (msg.type === "gone") return;   // a reload; the window itself stays
+  if (msg.type === "vim") msg.from = t.id;   // the vim engine answers this window (apps/vim-engine.lua)
   if (msg.type !== "adapter") { send(msg); return; }
   const announce = { type: "announce", surface: "app:" + t.app, kind: msg.kind, id: t.id, actions: msg.actions, focused: !!msg.focused };
   const record = { type: "record", id: t.id, kind: msg.kind, record: msg.record };
