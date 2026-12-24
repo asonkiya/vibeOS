@@ -17,6 +17,7 @@ Singleton {
   property var surfaces: ({})     // id -> announce
   property var records: ({})      // id -> record payload
   property var lastResult: null
+  signal evalResult(var m)        // the answer to an `eval` this shell sent (match on req)
   readonly property bool connected: sock.connected
 
   // The focused surface's announce merged with its record, or null. The
@@ -67,6 +68,8 @@ Singleton {
       const r = Object.assign({}, records); delete r[m.id]; records = r;
     } else if (m.type === "result") {
       lastResult = m;
+    } else if (m.type === "eval-result") {
+      evalResult(m);
     }
   }
 

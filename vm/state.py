@@ -15,8 +15,10 @@ def qs(*a):
     return (r.stdout or r.stderr).strip()
 
 # Titles of private windows stay out of what a model reads (bin/vibe knows which).
+import importlib.util
 from importlib.machinery import SourceFileLoader
-vibe = SourceFileLoader("vibe", os.path.expanduser("~/vibeOS/bin/vibe")).load_module()
+spec = importlib.util.spec_from_loader("vibe", SourceFileLoader("vibe", os.path.expanduser("~/vibeOS/bin/vibe")))
+vibe = importlib.util.module_from_spec(spec); spec.loader.exec_module(vibe)
 clients = j("clients") or []
 hide = {c["address"] for c in vibe.private_windows(clients)}
 title = lambda c: "(private)" if c.get("address") in hide else (c.get("title") or "")[:60]

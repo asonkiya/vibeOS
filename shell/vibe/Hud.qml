@@ -51,6 +51,7 @@ LazyLoader {
         Row {
           anchors { right: parent.right; verticalCenter: parent.verticalCenter }
           spacing: 4
+          HudButton { label: "⌖ Point"; enabled: !AgentState.running; onClicked: PickState.start() }
           HudButton { label: "Thread"; on: AgentState.tab === "thread"; onClicked: AgentState.tab = "thread" }
           HudButton { label: "Changes"; on: AgentState.tab === "changes"; onClicked: { AgentState.tab = "changes"; AgentState.refresh(); } }
           HudButton { label: "New"; enabled: !AgentState.running; onClicked: AgentState.newThread() }
@@ -94,17 +95,40 @@ LazyLoader {
         Changes { anchors.fill: parent; visible: AgentState.tab === "changes" }
       }
 
-      // The prompt. Enter sends; the draft survives reloads.
+      // The prompt. Enter sends; the draft survives reloads. Above the text,
+      // what was pointed at (PickState), which the request is then about.
       Rectangle {
         id: input
         anchors { bottom: hint.top; left: parent.left; right: parent.right; margins: 12; bottomMargin: 6 }
-        height: Math.min(field.contentHeight, 140) + 22
+        height: Math.min(field.contentHeight, 140) + 22 + (chip.visible ? chip.height + 8 : 0)
         radius: Theme.radius
         color: Theme.surface
         border { color: field.activeFocus ? Qt.alpha(Theme.accent, 0.6) : "transparent"; width: 1 }
+        Rectangle {
+          id: chip
+          visible: !!PickState.picked
+          x: 8; y: 8
+          width: Math.min(chipRow.implicitWidth + 14, parent.width - 16); height: 22; radius: 6
+          color: Qt.alpha(Theme.accent, 0.18)
+          Row {
+            id: chipRow
+            x: 7; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+            Text {
+              width: Math.min(implicitWidth, input.width - 60); elide: Text.ElideRight
+              text: PickState.picked ? "⌖  " + PickState.picked.label : ""
+              color: Theme.text
+              font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2; weight: Font.Medium }
+            }
+            Text {
+              text: "✕"; color: Theme.subtext
+              font { family: Theme.uiFont; pixelSize: Theme.fontSize - 3 }
+              MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: PickState.drop() }
+            }
+          }
+        }
         TextInput {
           id: field
-          anchors { fill: parent; margins: 11 }
+          anchors { fill: parent; margins: 11; topMargin: 11 + (chip.visible ? chip.height + 8 : 0) }
           text: AgentState.draft
           onTextChanged: AgentState.draft = text
           focus: true
@@ -115,7 +139,7 @@ LazyLoader {
           font { family: Theme.uiFont; pixelSize: Theme.fontSize }
           Text {
             visible: !parent.text
-            text: AgentState.running ? "Working…" : "Change anything about this desktop"
+            text: AgentState.running ? "Working…" : PickState.picked ? "What should change about it?" : "Change anything about this desktop"
             color: Theme.subtext
             font: parent.font
           }
@@ -123,6 +147,8 @@ LazyLoader {
             if (e.key === Qt.Key_Escape) AgentState.open = false;
             else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && !(e.modifiers & Qt.ShiftModifier)) AgentState.ask(text);
             else if (e.key === Qt.Key_Tab) AgentState.tab = AgentState.tab === "thread" ? "changes" : "thread";
+            else if (e.key === Qt.Key_P && (e.modifiers & Qt.ControlModifier) && !AgentState.running) PickState.start();
+            else if (e.key === Qt.Key_Backspace && !text && PickState.picked) PickState.drop();
             else return;
             e.accepted = true;
           }
@@ -131,7 +157,7 @@ LazyLoader {
       Text {
         id: hint
         anchors { bottom: parent.bottom; left: parent.left; right: parent.right; margins: 14; bottomMargin: 10 }
-        text: "Enter send · Tab changes · Esc close · every change is one undo"
+        text: "Enter send · Ctrl P point at something · Tab changes · Esc close"
         color: Theme.overlay
         elide: Text.ElideRight
         font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2 }

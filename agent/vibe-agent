@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The agent behind the vibe HUD: Claude Code, headless, editing this repo.
 
-  vibe-agent ask PROMPT   run one request; continues the current thread
+  vibe-agent ask [--pick FILE] PROMPT
+                          run one request; continues the current thread. FILE: what the
+                          owner pointed at first (the HUD's pointer, shell/vibe/PickState.qml)
   vibe-agent new          start a new thread (clears the feed)
   vibe-agent log [n]      recent commits as JSON, for the HUD's change list
   vibe-agent undo SHA     revert one commit
@@ -25,13 +27,14 @@ FEED = os.path.join(RUN, "agent.jsonl")
 SESSION = os.path.join(RUN, "agent-session")
 LOCK = os.path.join(RUN, "agent.pid")
 
-TOOLS = "Read,Edit,Write,Glob,Grep,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(qs:*),Bash(hyprctl:*),Bash(vibe:*),Bash(bin/vibe:*)"
+TOOLS = "Read,Edit,Write,Glob,Grep,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(qs:*),Bash(hyprctl:*),Bash(vibe:*),Bash(bin/vibe:*),Bash(" + os.path.join(REPO, "bin", "vibe") + ":*)"
 SYSTEM = """You are changing the vibeOS desktop the user is looking at, from its built-in HUD.
 The working directory is the vibeOS repo; CLAUDE.md maps it. Shell files (shell/) and
 compositor/hyprland.lua reload on save: never restart anything. Make the change directly,
 keep it small, and don't commit (the HUD commits each run). Never touch the lock screen.
 To see the result, `bin/vibe shot /tmp/vibe.png` and Read the image; check visible changes this
-way (never grim itself: `vibe shot` blacks out private windows). An app you need open for a
+way (never grim itself: `vibe shot` blacks out private windows). Run `bin/vibe ...` as one command
+by itself (no `sleep`, `;` or `&&` around it, or it is refused). An app you need open for a
 test: `bin/vibe open CMD` puts it on your own desktop without taking the owner's focus, and
 `bin/vibe agent close` clears it away afterwards; never close or type into the owner's windows.
 Sites and apps on the private list (`bin/vibe private`) can't be read or driven: don't try
@@ -166,7 +169,34 @@ def run_fake(prompt):
     return True, [], "Changed the accent to a warmer peach (fake run: nothing was edited)."
 
 
-def ask(prompt):
+def pointed(path):
+    """What the owner pointed at, as (a few words for the feed, a paragraph for Claude)."""
+    try: p = json.load(open(path))
+    except (OSError, ValueError): return "", ""
+    rect = "%d,%d %dx%d" % tuple(round(p.get(k, 0)) for k in "xywh")
+    lines = ["The owner pointed at something on screen before asking, and the request is about it ('this', 'it', 'here' mean it).",
+             f"What: {p.get('label', '')}. On screen at {rect} (logical pixels).",
+             f"A picture of it with its surroundings: {p.get('crop')} (Read it first)."]
+    if p.get("kind") == "shell":
+        chain = " < ".join(p.get("chain") or [])
+        lines.append(f"It is part of the shell: layer {p.get('layer')}" + (f", {p['file']}" if p.get("file") else "")
+                     + (f". QML components it sits in, innermost first: {chain} (each is a .qml file of that name under shell/)" if chain else "")
+                     + (f". It shows the text {p['text']!r}" if p.get("text") else "") + ".")
+    elif p.get("kind") == "page":
+        st = p.get("style") or {}
+        lines.append(f"It is an element of {p.get('surface')} (id {p.get('id')}): `{p.get('selector')}`, a <{p.get('tag')}>"
+                     + (f" role={p['role']}" if p.get("role") else "") + (f" named {p['name']!r}" if p.get("name") else "")
+                     + (f" with the text {p['text']!r}" if p.get("text") else "")
+                     + f", {'x'.join(map(str, p.get('size') or []))} px; color {st.get('color')}, background {st.get('background')}, font {st.get('font')}, radius {st.get('radius')}."
+                     + f" The selector is a starting point: check it with bin/vibe eval {p.get('id')} before relying on it, and change the site or app with a mod (mods/).")
+    else:
+        lines.append(f"It is a window of the app {p.get('app')} (address {p.get('address')})"
+                     + (", which is on the private list or in a private window: leave its contents alone." if p.get("private")
+                        else "; if the request is about what is inside it, `bin/vibe ls` shows whether it is a surface (native apps: `tree`)."))
+    return p.get("label", ""), "\n".join(lines)
+
+
+def ask(prompt, pick=None):
     if os.path.exists(LOCK):
         try:
             os.kill(int(open(LOCK).read()), 0)
@@ -175,10 +205,11 @@ def ask(prompt):
         except (OSError, ValueError):
             pass
     open(LOCK, "w").write(str(os.getpid()))
-    emit(t="ask", text=prompt)
+    label, context = pointed(pick) if pick else ("", "")
+    emit(t="ask", text=prompt, **({"pick": label} if label else {}))
     try:
         fake = os.environ.get("VIBEOS_AGENT_FAKE") in ("1", "edit")
-        ok, files, text = (run_fake if fake else run_claude)(prompt)
+        ok, files, text = (run_fake if fake else run_claude)(prompt + ("\n\n" + context if context else ""))
         # Commit only the files the agent edited or wrote, never the owner's other work.
         changed = git("status", "--porcelain", "--", *files).splitlines() if files else []
         sha = None
@@ -224,7 +255,9 @@ def undo(sha):
 def main():
     os.makedirs(RUN, exist_ok=True)
     cmd, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
-    if cmd == "ask" and args:
+    if cmd == "ask" and args[:1] == ["--pick"] and len(args) >= 3:
+        ask(" ".join(args[2:]), args[1])
+    elif cmd == "ask" and args:
         ask(" ".join(args))
     elif cmd == "new":
         open(FEED, "w").close()

@@ -6,6 +6,7 @@ import Quickshell.Io
 import qs
 import qs.system
 import qs.compositor
+import qs.vibe
 
 // A macOS-style dock: the apps pinned in dock.json (desktop file ids; edit it
 // or use Keep in Dock), then any other running app. Right-click for a menu. A dot marks running apps; clicking one focuses its window (cycling if
@@ -80,7 +81,7 @@ Variants {
       return [...pinned, ...extra, ...mins];
     }
     onItemsChanged: Health.report("dockItems", items.length)
-    Component.onCompleted: Health.report("dockItems", items.length)
+    Component.onCompleted: { Health.report("dockItems", items.length); PickState.register("vibeos-dock", this); }
     // Where the pointer is, in icon units (2.5 = middle of the third icon); -1 when away.
     // Each icon's magnification falls off smoothly with its distance from it.
     property real hoverPos: -1

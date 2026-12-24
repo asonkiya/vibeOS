@@ -54,9 +54,16 @@ Singleton {
   }
 
   function toggle(): void { open = !open; }
+  // What the owner pointed at (PickState.picked) goes along as a file the agent reads.
+  readonly property string pickPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/vibeos/pick.json"
+  FileView { id: pickFile; path: root.pickPath; printErrors: false }
   function ask(prompt: string): void {
     if (!prompt.trim() || running) return;
-    Quickshell.execDetached([bin, "ask", prompt.trim()]);
+    if (PickState.picked) {
+      pickFile.setText(JSON.stringify(Object.assign({ crop: PickState.cropPath }, PickState.picked)));
+      Quickshell.execDetached([bin, "ask", "--pick", pickPath, prompt.trim()]);
+      PickState.drop();
+    } else Quickshell.execDetached([bin, "ask", prompt.trim()]);
     draft = ""; tab = "thread";
   }
   function newThread(): void { Quickshell.execDetached([bin, "new"]); }
@@ -99,6 +106,9 @@ Singleton {
     target: "vibe"
     function toggle(): void { root.toggle(); }
     function close(): void { root.open = false; }
+    function pick(): void { PickState.start(); }
+    function pickState(): string { return JSON.stringify({ active: PickState.active, target: PickState.target, picked: PickState.picked }); }
+    function pickAt(x: real, y: real): void { PickState.move(x, y); }
     function ask(prompt: string): void { root.ask(prompt); root.open = true; }
     function undoLast(): void { root.undoLast(); }
     function state(): string {

@@ -14,6 +14,8 @@ focused instance, else the first.
   vibe eval ID 'JS'             run JS there and print the value (pages: the userScripts
                                 world, add --main for the page's own; apps: the window)
   vibe windows                  the compositor's windows (class, title, workspace)
+  vibe scene                    what is on screen now, as JSON: layers and windows, front
+                                first, with each window's bus surface (the HUD's pointer uses it)
   vibe shot [-s SCALE] [-g "X,Y WxH"] [PATH]
                                 a screenshot (grim's options; default /tmp/vibe.png) with
                                 private windows blacked out: use this, never grim itself
@@ -45,8 +47,15 @@ def sock_path():
     base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     return os.path.join(base, "vibeos", "bus.sock")
 
+_snap = None
 async def snapshot():
-    """Every announce and record the bus is holding (it replays them on connect)."""
+    """Every announce and record the bus is holding (it replays them on connect).
+    Asked once per run: it costs a quarter of a second of listening."""
+    global _snap
+    if _snap is None: _snap = await _snapshot()
+    return _snap
+
+async def _snapshot():
     r, w = await asyncio.open_unix_connection(sock_path())
     ann, rec = {}, {}
     try:
@@ -211,6 +220,35 @@ def shot(rest):
     print(path)
     return 0
 
+def scene():
+    """What the pointer could be over: shell layers and the visible windows, front first."""
+    clients, mons = hypr("clients") or [], hypr("monitors") or []
+    try: ann, rec = asyncio.run(snapshot())
+    except OSError: ann, rec = {}, {}
+    hide = {c["address"] for c in private_windows(clients)}
+    showing = {(m.get(k) or {}).get("name") for m in mons for k in ("activeWorkspace", "specialWorkspace")} - {None, ""}
+    wins = []
+    for c in sorted(clients, key=lambda c: c.get("focusHistoryID", 1 << 30)):
+        if c["workspace"]["name"] not in showing or c.get("hidden") or not c.get("mapped", True): continue
+        w = {"address": c["address"], "class": c["class"], "x": c["at"][0], "y": c["at"][1], "w": c["size"][0], "h": c["size"][1],
+             "private": c["address"] in hide, "title": None if c["address"] in hide else c["title"], "surface": None}
+        if not w["private"]:
+            for i, a in ann.items():
+                s, title = a.get("surface", ""), (rec.get(i) or {}).get("title") or ""
+                web = s.startswith("web:") and BROWSER.match(c["class"]) and c["title"].startswith(title or s[4:])
+                app = s.startswith("app:") and s[4:].lower() == c["class"].lower() and a.get("kind") != "native"
+                if web or app:
+                    if not w["surface"] or a.get("focused"): w["surface"] = {"id": i, "surface": s, "kind": a.get("kind")}
+        wins.append(w)
+    layers = []
+    for mon in (hypr("layers") or {}).values():
+        for lvl, ls in mon["levels"].items():
+            layers += [{"ns": l["namespace"], "level": int(lvl), "x": l["x"], "y": l["y"], "w": l["w"], "h": l["h"]} for l in ls]
+    layers.sort(key=lambda l: -l["level"])
+    m = mons[0] if mons else {"scale": 1, "width": 0, "height": 0}
+    out({"scale": m["scale"], "screen": [round(m["width"] / m["scale"]), round(m["height"] / m["scale"])], "layers": layers, "windows": wins})
+    return 0
+
 def desk_windows():
     return [c for c in hypr("clients") or [] if c["workspace"]["name"] == DESK]
 
@@ -300,6 +338,8 @@ def main():
         return 0
     if cmd == "shot":
         return shot(rest)
+    if cmd == "scene":
+        return scene()
     if cmd == "open" and rest:
         return open_on_desk(rest)
     if cmd == "agent":

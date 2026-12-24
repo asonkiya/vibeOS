@@ -103,7 +103,7 @@ ListView {
         Text {
           id: askText
           x: 12; y: 8; width: parent.width - 24
-          text: e.text; wrapMode: Text.Wrap
+          text: (e.pick ? "⌖ " + e.pick + "\n" : "") + e.text; wrapMode: Text.Wrap
           color: Theme.text
           font { family: Theme.uiFont; pixelSize: Theme.fontSize }
         }

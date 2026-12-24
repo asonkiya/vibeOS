@@ -200,6 +200,7 @@ hl.layer_rule({ name = "vibeos-launcher", match = { namespace = "^vibeos-launche
 hl.bind(mod .. " + SPACE",  hl.dsp.exec_cmd(qs .. " ipc call launcher toggle"))
 hl.bind(mod .. " + W",      hl.dsp.exec_cmd(qs .. " ipc call wheel open _top"))
 hl.bind(mod .. " + A",      hl.dsp.exec_cmd(qs .. " ipc call vibe toggle"))
+hl.bind(mod .. " + ALT + A", hl.dsp.exec_cmd(qs .. " ipc call vibe pick"))     -- point at something first
 hl.bind(mod .. " + N",      hl.dsp.exec_cmd(qs .. " ipc call notifications toggleCenter"))
 hl.bind(mod .. " + C",      hl.dsp.exec_cmd(qs .. " ipc call control toggle"))
 -- Screenshots (Super+Shift+digit is taken by moving windows to workspaces).

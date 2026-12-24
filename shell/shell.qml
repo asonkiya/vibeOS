@@ -36,6 +36,7 @@ ShellRoot {
   Launcher {}
   Wheel {}
   Hud {}
+  Picker {}
   Switcher {}
   Banners {}
   NotificationCenter {}
