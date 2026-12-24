@@ -332,13 +332,55 @@ for key, dir in pairs({ H = "left", J = "down", K = "up", L = "right" }) do
     hl.bind(mod .. " + " .. key, hl.dsp.focus({ direction = dir }))
 end
 
--- Previous / next desktop, like swiping between macOS spaces.
-hl.bind(mod .. " + ALT + LEFT",  hl.dsp.focus({ workspace = "e-1" }))
-hl.bind(mod .. " + ALT + RIGHT", hl.dsp.focus({ workspace = "e+1" }))
+-- Previous / next desktop, like swiping between macOS spaces: VibeDesk.step, below.
+hl.bind(mod .. " + ALT + LEFT",  function() VibeDesk.step(-1) end)
+hl.bind(mod .. " + ALT + RIGHT", function() VibeDesk.step(1) end)
 
 for i = 1, 9 do
     hl.bind(mod .. " + " .. i,             hl.dsp.focus({ workspace = i }))
     hl.bind(mod .. " + SHIFT + " .. i,     hl.dsp.window.move({ workspace = i }))
+end
+
+-- The agent's desktop: a workspace of its own ("agent"; named, so it stays out
+-- of the numbered desktops, Mission Control's strip and Super+digits). What an
+-- agent opens goes there (`vibe open`) and its clicks and keys land there
+-- (vm/vm refuses elsewhere), never in a window of the owner's. Super+Shift+A
+-- goes to watch or take over, and again to come back; the menu bar shows it.
+VibeDesk = { name = "agent", last = nil }
+function VibeDesk.on()
+    local w = hl.get_active_workspace()
+    return w ~= nil and w.name == VibeDesk.name
+end
+function VibeDesk.show()
+    if VibeDesk.on() then return end
+    local w = hl.get_active_workspace()
+    VibeDesk.last = w and w.id or 1
+    hl.dispatch(hl.dsp.focus({ workspace = "name:" .. VibeDesk.name }))
+end
+function VibeDesk.back()
+    if not VibeDesk.on() then return end
+    local last = VibeDesk.last
+    if not last or last < 1 then last = 1 end
+    hl.dispatch(hl.dsp.focus({ workspace = last }))
+end
+function VibeDesk.toggle()
+    if VibeDesk.on() then VibeDesk.back() else VibeDesk.show() end
+end
+hl.bind(mod .. " + SHIFT + A", VibeDesk.toggle)
+-- The next desktop among the numbered ones that exist (Hyprland's own "e+1"
+-- would stop at the agent's on the way round).
+function VibeDesk.step(by)
+    if VibeDesk.on() then return VibeDesk.back() end
+    local cur, ids, at = hl.get_active_workspace(), {}, 1
+    for _, w in pairs(hl.get_workspaces()) do
+        if w.id and w.id > 0 then ids[#ids + 1] = w.id end
+    end
+    if #ids < 2 then return end
+    table.sort(ids)
+    for i, id in ipairs(ids) do
+        if cur and id == cur.id then at = i end
+    end
+    hl.dispatch(hl.dsp.focus({ workspace = ids[(at - 1 + by) % #ids + 1] }))
 end
 
 hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true })

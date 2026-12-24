@@ -29,7 +29,8 @@ Scope {
     }
   }
   function closeWindow(): void { lua("hl.dsp.window.close()"); }
-  function stepWorkspace(by: int): void { lua(`hl.dsp.focus({ workspace = "e${by < 0 ? "-" : "+"}${Math.abs(by)}" })`); }
+  // Among the numbered desktops (VibeDesk.step in compositor/hyprland.lua skips the agent's).
+  function stepWorkspace(by: int): void { Quickshell.execDetached(["hyprctl", "eval", `VibeDesk.step(${by < 0 ? -1 : 1})`]); }
   // Hyprland's names: CTRL SHIFT ALT SUPER; keys as xkb names (l, Return, equal).
   // After wtype has typed (the wheel's `type`), send_shortcut looks keys up in
   // wtype's keymap and answers "key not found" until a real key is pressed:
@@ -62,6 +63,10 @@ Scope {
     lua(`hl.dsp.window.move({ workspace = ${ws}, ${sel} })`);
     lua(`hl.dsp.focus({ ${sel} })`);
   }
+  // The agent's desktop: the workspace named "agent" (VibeDesk in compositor/hyprland.lua).
+  readonly property int agentWindows: Hyprland.toplevels.values.filter(t => t.workspace && t.workspace.name === "agent").length
+  readonly property bool agentActive: !!Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.name === "agent"
+  function toggleAgent(): void { Quickshell.execDetached(["hyprctl", "eval", "VibeDesk.toggle()"]); }
   // The submap is defined in compositor/hyprland.lua.
   function keyGrab(name: string): void { lua(`hl.dsp.submap(${JSON.stringify(name || "reset")})`); }
 }

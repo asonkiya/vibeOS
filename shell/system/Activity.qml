@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import QtQuick
 import qs
 import qs.bus
+import qs.compositor
 
 // The activity log (INTEROP-desk.md): which app and window was in front, and
 // when, appended to $XDG_STATE_HOME/desk/activity.tsv in desk's format, so
@@ -76,6 +77,8 @@ Singleton {
   }
   function isPrivate(t: string): bool {
     if (/Private Browsing|\(Incognito\)|InPrivate/.test(t)) return true;
+    // The agent's desktop is the agent's doing, not the owner's.
+    if (Compositor.agentActive) return true;
     // Chrome on Wayland doesn't mark incognito windows, and the extension
     // never sees them: a Chrome window whose page isn't on the bus counts as
     // private (so do chrome:// pages, and everything while the bus is down).

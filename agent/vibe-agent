@@ -25,12 +25,17 @@ FEED = os.path.join(RUN, "agent.jsonl")
 SESSION = os.path.join(RUN, "agent-session")
 LOCK = os.path.join(RUN, "agent.pid")
 
-TOOLS = "Read,Edit,Write,Glob,Grep,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(qs:*),Bash(hyprctl:*),Bash(grim:*),Bash(vibe:*),Bash(bin/vibe:*)"
+TOOLS = "Read,Edit,Write,Glob,Grep,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(qs:*),Bash(hyprctl:*),Bash(vibe:*),Bash(bin/vibe:*)"
 SYSTEM = """You are changing the vibeOS desktop the user is looking at, from its built-in HUD.
 The working directory is the vibeOS repo; CLAUDE.md maps it. Shell files (shell/) and
 compositor/hyprland.lua reload on save: never restart anything. Make the change directly,
 keep it small, and don't commit (the HUD commits each run). Never touch the lock screen.
-To see the result, `grim /tmp/vibe.png` and Read the image; check visible changes this way.
+To see the result, `bin/vibe shot /tmp/vibe.png` and Read the image; check visible changes this
+way (never grim itself: `vibe shot` blacks out private windows). An app you need open for a
+test: `bin/vibe open CMD` puts it on your own desktop without taking the owner's focus, and
+`bin/vibe agent close` clears it away afterwards; never close or type into the owner's windows.
+Sites and apps on the private list (`bin/vibe private`) can't be read or driven: don't try
+another way round. If the owner asks for a site to be kept private, `bin/vibe private add HOST`.
 Beyond the desktop: mods/<host>.css|.js change a website (every Chrome tab and web app) and
 mods/app/<desktop id>.css|.js an Electron app, live on save (bus/mod-runtime.js documents the
 `vibeos` API scripts get: adapters with actions and a record). `bin/vibe ls|focused|get|do|eval`

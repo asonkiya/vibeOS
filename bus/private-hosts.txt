@@ -1,0 +1,64 @@
+# Sites and apps nothing on the bus may read or drive: no surface, no record,
+# no eval, no action, no script in the page (so no vim there either), and
+# screenshots taken through `vibe shot` black their windows out.
+#
+# One entry a line. A host covers its subdomains (chase.com: secure.chase.com).
+# app:<desktop id> hides a native or Electron app, tmux:<session> a session.
+#
+# These are the defaults. The owner's own entries live outside the repo, in
+# ~/.config/vibeos-private/hosts (`vibe private add HOST`), where the vibe agent
+# can't edit them and git never sees which sites they are.
+
+# Password managers
+1password.com
+bitwarden.com
+lastpass.com
+dashlane.com
+pass.proton.me
+app:org.keepassxc.KeePassXC
+app:com.bitwarden.desktop
+app:com.onepassword.OnePassword
+
+# Sign-in and account pages
+accounts.google.com
+myaccount.google.com
+passwords.google.com
+login.microsoftonline.com
+login.live.com
+account.microsoft.com
+appleid.apple.com
+account.apple.com
+account.proton.me
+
+# Payments
+paypal.com
+venmo.com
+wise.com
+cash.app
+dashboard.stripe.com
+pay.google.com
+
+# Banks, cards and brokers
+chase.com
+bankofamerica.com
+wellsfargo.com
+citi.com
+capitalone.com
+usbank.com
+americanexpress.com
+discover.com
+schwab.com
+fidelity.com
+vanguard.com
+robinhood.com
+coinbase.com
+hdfcbank.com
+icicibank.com
+onlinesbi.sbi
+axisbank.com
+kotak.com
+
+# Tax and health
+irs.gov
+incometax.gov.in
+mychart.org

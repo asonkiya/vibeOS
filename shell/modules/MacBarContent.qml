@@ -116,6 +116,7 @@ Item {
     anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
     spacing: 10
     AgentIndicator { quiet: true; anchors.verticalCenter: parent.verticalCenter }
+    AgentDesk { anchors.verticalCenter: parent.verticalCenter }
     // The wheel's mode, when it isn't the everyday one (desk shows it in SwiftBar).
     BarText {
       visible: WheelState.mode !== "normal"

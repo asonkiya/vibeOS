@@ -4,11 +4,17 @@
 # from `look`, so a point seen in a screenshot can be clicked as is.
 #
 #   vm/vm look [NAME]           screenshot at logical size -> dev/shots/vm-NAME.png, and `state`
+#                               (through `vibe shot`: private windows come out black)
 #   vm/vm zoom X Y W H [NAME]   full-resolution crop of a logical region -> dev/shots/vm-NAME.png
 #   vm/vm state                 focused window, windows, layers, shell state, errors and warnings
 #   vm/vm click X Y [right] | move X Y | drag X1 Y1 X2 Y2 | scroll X Y N    (vm/vpointer)
 #   vm/vm key CHORD...          real keyboard events, e.g. super+tab, ctrl+shift+t, Return
 #   vm/vm type TEXT             type text into the focused surface (wtype)
+#       These five act on whatever is in front, so they only run while the agent's desktop
+#       is (`vm/vm desk show`): there a click can't land in a window of the owner's. Add
+#       --here (vm/vm key --here super+tab) when the owner's desktop is what is being tested.
+#   vm/vm open CMD...           start an app on the agent's desktop (`vibe open`)
+#   vm/vm desk [show|back|close [ADDRESS]]   the agent's desktop (`vibe agent`)
 #   vm/vm ipc TARGET FN [ARG..] qs ipc call against ~/vibeOS/shell
 #   vm/vm sh 'CMD'              run CMD in the VM inside the Wayland/Hyprland session env
 #   vm/vm push                  copy the working tree's shell/ compositor/ agent/ to the VM (try an edit)
@@ -56,17 +62,26 @@ chord() {
 }
 
 state() { scp -q vm/state.py "$HOST:/tmp/vm-state.py"; sh_ "python3 /tmp/vm-state.py"; }
+vibe=\~/vibeOS/bin/vibe
 
 cmd=${1:-}; shift || true
+case "$cmd" in click|move|drag|scroll|key|type)
+  if [ "${1:-}" = --here ]; then shift
+  elif [ "$(sh_ "hyprctl -j activeworkspace | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"name\"])'")" != agent ]; then
+    echo "vm/vm $cmd: the owner's desktop is in front. \`vm/vm desk show\` first (the agent's own desktop), or --here if the owner's is what you mean to touch" >&2; exit 1
+  fi ;;
+esac
 case "$cmd" in
   look)
     n=${1:-latest}
-    sh_ "grim -s 1 /tmp/vm-look.png" && scp -q "$HOST:/tmp/vm-look.png" "$SHOTS/vm-$n.png"
+    sh_ "$vibe shot -s 1 /tmp/vm-look.png >/dev/null" || exit 1
+    scp -q "$HOST:/tmp/vm-look.png" "$SHOTS/vm-$n.png"
     echo "$SHOTS/vm-$n.png"; state ;;
   zoom)
     [ $# -ge 4 ] || { echo "zoom X Y W H [NAME]" >&2; exit 1; }
     n=${5:-zoom}
-    sh_ "grim -g '$1,$2 $3x$4' /tmp/vm-zoom.png" && scp -q "$HOST:/tmp/vm-zoom.png" "$SHOTS/vm-$n.png"
+    sh_ "$vibe shot -g '$1,$2 $3x$4' /tmp/vm-zoom.png >/dev/null" || exit 1
+    scp -q "$HOST:/tmp/vm-zoom.png" "$SHOTS/vm-$n.png"
     echo "$SHOTS/vm-$n.png" ;;
   state) state ;;
   measure) scp -q vm/measure.sh "$HOST:/tmp/vm-measure.sh"; sh_ "bash /tmp/vm-measure.sh ${1:-5}" ;;
@@ -74,6 +89,8 @@ case "$cmd" in
   click|move|drag|scroll) push_tool; sh_ "python3 /tmp/vpointer $cmd $*" ;;
   key) for c in "$@"; do chord "$c"; sleep 0.08; done ;;
   type) sh_ "wtype -s 120 $(printf '%q' "$*")" ;;
+  open) sh_ "$vibe open $(printf '%q ' "$@")" ;;
+  desk) sh_ "$vibe agent $(printf '%q ' "$@")" ;;
   ipc) sh_ "qs -p ~/vibeOS/shell ipc call $(printf '%q ' "$@")" ;;
   sh) sh_ "$*" ;;
   push)
@@ -88,5 +105,5 @@ case "$cmd" in
     # Quickshell misses files git replaces, and Hyprland can catch hyprland.lua
     # mid-replace and keep a "cannot open" error: reload both.
     sh_ "sleep 0.3; qs -p ~/vibeOS/shell ipc call dev reload; hyprctl dispatch 'hl.dsp.reload_config()'" >/dev/null 2>&1 || true ;;
-  *) sed -n '2,20p' "$0"; exit 1 ;;
+  *) sed -n '2,26p' "$0"; exit 1 ;;
 esac

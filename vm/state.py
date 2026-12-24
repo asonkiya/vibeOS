@@ -14,13 +14,20 @@ def qs(*a):
     r = subprocess.run(["qs", "-p", SHELL, "ipc", "call", *a], capture_output=True, text=True)
     return (r.stdout or r.stderr).strip()
 
+# Titles of private windows stay out of what a model reads (bin/vibe knows which).
+from importlib.machinery import SourceFileLoader
+vibe = SourceFileLoader("vibe", os.path.expanduser("~/vibeOS/bin/vibe")).load_module()
+clients = j("clients") or []
+hide = {c["address"] for c in vibe.private_windows(clients)}
+title = lambda c: "(private)" if c.get("address") in hide else (c.get("title") or "")[:60]
+
 aw = j("activewindow") or {}
-print("focused:", aw.get("class"), "|", (aw.get("title") or "")[:60], "| ws", (aw.get("workspace") or {}).get("name"))
+print("focused:", aw.get("class"), "|", title(aw), "| ws", (aw.get("workspace") or {}).get("name"))
 wss = sorted(j("workspaces") or [], key=lambda w: w.get("id", 1 << 30))  # special workspaces have no id (0.57.2)
 print("workspaces:", " ".join(f"{w['name']}({w['windows']})" for w in wss))
-for c in j("clients") or []:
+for c in clients:
     kind = "float" if c["floating"] else "tile "
-    print(f"  win {c['class']:<18} ws={c['workspace']['name']:<4} {kind} at={c['at']} size={c['size']} {c['title'][:40]!r}")
+    print(f"  win {c['address']} {c['class']:<18} ws={c['workspace']['name']:<5} {kind} at={c['at']} size={c['size']} {title(c)[:40]!r}")
 layers = []
 for mon in (j("layers") or {}).values():
     for lvl, ls in mon["levels"].items():

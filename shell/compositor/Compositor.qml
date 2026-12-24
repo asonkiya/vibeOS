@@ -22,6 +22,9 @@ import QtQuick
 //   hideApp(): put all the focused app's windows away; its dock icon brings them back
 //   onScreen(toplevels): those not minimized; raise(toplevels): bring them all
 //     forward, the first one focused
+// The agent's desktop (a workspace of its own, where an agent's windows open):
+//   agentWindows: how many windows are on it; agentActive: it is the one in front
+//   toggleAgent(): go there, or come back
 Singleton {
   id: root
   readonly property string name: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? "hyprland"
@@ -35,6 +38,9 @@ Singleton {
   readonly property var minimized: backend ? backend.minimized : []
   function minimize(address: string): void { if (backend) backend.minimize(address); }
   function unminimize(address: string): void { if (backend) backend.unminimize(address); }
+  readonly property int agentWindows: backend && backend.agentWindows || 0
+  readonly property bool agentActive: !!(backend && backend.agentActive)
+  function toggleAgent(): void { if (backend && backend.toggleAgent) backend.toggleAgent(); }
   readonly property var active: ToplevelManager.activeToplevel
   function onScreen(list) { const away = minimized.map(m => m.toplevel); return list.filter(t => !away.includes(t)); }
   function siblings() { const a = active; return a ? ToplevelManager.toplevels.values.filter(t => t.appId === a.appId) : []; }
@@ -73,6 +79,8 @@ Singleton {
     function quit(): void { root.quitApp(); }
     function cycle(): void { root.cycleApp(); }
     function hide(): void { root.hideApp(""); }
+    function agent(): string { return JSON.stringify({ windows: root.agentWindows, active: root.agentActive }); }
+    function toggleAgent(): void { root.toggleAgent(); }
   }
 
   LazyLoader { id: hypr; active: root.name === "hyprland"; HyprlandBackend {} }

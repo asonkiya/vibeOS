@@ -14,6 +14,16 @@ focused instance, else the first.
   vibe eval ID 'JS'             run JS there and print the value (pages: the userScripts
                                 world, add --main for the page's own; apps: the window)
   vibe windows                  the compositor's windows (class, title, workspace)
+  vibe shot [-s SCALE] [-g "X,Y WxH"] [PATH]
+                                a screenshot (grim's options; default /tmp/vibe.png) with
+                                private windows blacked out: use this, never grim itself
+  vibe open CMD...              start an app on the agent's own desktop, without taking
+                                focus; prints its window's address
+  vibe agent [show|back|close [ADDRESS]]
+                                the agent's desktop: its windows; go there; come back;
+                                close its windows (only ever those)
+  vibe private [add HOST]       the private list: sites and apps nothing here may read or
+                                drive (bus/private.py); `add` puts one on it
   vibe activity [HOURS]         what was in front, from the activity log (INTEROP-desk.md;
                                 default 4 h): time per app and site, then each stretch.
                                 Personal data: read it only when the owner asks
@@ -22,10 +32,14 @@ focused instance, else the first.
 Mods (live, no reload): mods/<host>.css|.js for sites, mods/app/<desktop id>.css|.js
 for Electron apps; bus/mod-runtime.js documents the `vibeos` API scripts get.
 """
-import asyncio, json, os, subprocess, sys, uuid
+import asyncio, json, os, re, shutil, subprocess, sys, tempfile, time, uuid
 from datetime import datetime, timedelta, timezone
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "bus"))
+import private
+
+DESK = "agent"      # the agent's desktop: a named workspace (VibeDesk in compositor/hyprland.lua)
 
 def sock_path():
     base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
@@ -132,6 +146,114 @@ def activity(hours):
         print(f"  {b.astimezone():%H:%M:%S}  {dur((e - b).total_seconds()):>8}  {app[:20]:<20}  {title[:70]}")
     return 0
 
+def hypr(*a):
+    try: return json.loads(subprocess.run(["hyprctl", "-j", *a], capture_output=True, text=True).stdout)
+    except ValueError: return None
+
+def dispatch(expr):
+    return subprocess.run(["hyprctl", "dispatch", expr], capture_output=True, text=True).stdout.strip()
+
+BROWSER = re.compile(r"^(google-chrome|chromium|chrome-|brave|firefox|librewolf|zen)", re.I)
+
+def private_windows(clients):
+    """The windows a model must not see into. A browser window whose page is not
+    on the bus: a site on the private list (the bus keeps those off), an
+    incognito window (the extension never sees them), a chrome:// page, or any
+    page while the bus is down. And an app on the private list."""
+    entries = private.load()
+    try: ann, rec = asyncio.run(snapshot())
+    except OSError: ann, rec = {}, {}
+    # A window shows its page's title, or the site's name when the page has none.
+    titles = [(rec.get(i) or {}).get("title") or x.get("surface", "")[4:] for i, x in ann.items() if x.get("surface", "").startswith("web:")]
+    titles = [t for t in titles if t]
+    out = []
+    for c in clients:
+        cls, title = c.get("class") or "", c.get("title") or ""
+        if BROWSER.match(cls):
+            if title.startswith("New Tab - ") or any(title.startswith(t) for t in titles): continue
+            out.append(c)
+        elif private.is_private("app:" + cls, entries) or private.is_private("app:" + (c.get("initialClass") or ""), entries):
+            out.append(c)
+    return out
+
+def shot(rest):
+    args, path = [], "/tmp/vibe.png"
+    scale, region = None, None
+    it = iter(rest)
+    for x in it:
+        if x == "-s": scale = float(next(it)); args += ["-s", f"{scale:g}"]
+        elif x == "-g": region = next(it); args += ["-g", region]
+        else: path = x
+    clients, mons = hypr("clients") or [], hypr("monitors") or []
+    # By name: a named workspace (the agent's) has no id in hyprctl's JSON.
+    showing = {(m.get(k) or {}).get("name") for m in mons for k in ("activeWorkspace", "specialWorkspace")} - {None, ""}
+    hide = [c for c in private_windows(clients) if c["workspace"]["name"] in showing and c.get("mapped", True) and not c.get("hidden")]
+    tmp = tempfile.mkstemp(suffix=".png")[1]
+    try:
+        r = subprocess.run(["grim", *args, tmp], capture_output=True, text=True)
+        if r.returncode != 0: print(r.stderr.strip() or "grim failed", file=sys.stderr); return 1
+        if hide:
+            if not shutil.which("magick"):
+                print("vibe shot: a private window is on screen and ImageMagick isn't here to black it out: no screenshot", file=sys.stderr); return 1
+            f = scale or (mons[0]["scale"] if mons else 1)
+            gx, gy = (map(int, region.split()[0].split(",")) if region else (mons[0]["x"], mons[0]["y"]) if mons else (0, 0))
+            draw = []
+            for c in hide:      # its title bar too (drawn above the window, with the title on it)
+                x, y, w, h = c["at"][0] - 2, c["at"][1] - 30, c["size"][0] + 4, c["size"][1] + 32
+                box = [max(0, round((x - gx) * f)), max(0, round((y - gy) * f)), max(0, round((x + w - gx) * f)), max(0, round((y + h - gy) * f))]
+                draw += ["-draw", "rectangle %d,%d %d,%d" % tuple(box)]
+            r = subprocess.run(["magick", tmp, "-fill", "black", *draw, tmp], capture_output=True, text=True)
+            if r.returncode != 0: print("vibe shot: couldn't black out a private window: no screenshot", file=sys.stderr); return 1
+            print(f"vibe shot: {len(hide)} private window(s) blacked out", file=sys.stderr)
+        shutil.move(tmp, path)
+    finally:
+        if os.path.exists(tmp): os.remove(tmp)
+    print(path)
+    return 0
+
+def desk_windows():
+    return [c for c in hypr("clients") or [] if c["workspace"]["name"] == DESK]
+
+def open_on_desk(words):
+    """Start it on the agent's desktop. An app that hands the request to a copy
+    already running (Chrome) opens its window wherever that copy likes: such a
+    window is moved over as soon as it shows, and focus given back."""
+    before = {c["address"] for c in hypr("clients") or []}
+    was = (hypr("activewindow") or {}).get("address")
+    cmd = " ".join(words) if len(words) > 1 else words[0]
+    dispatch("hl.dsp.exec_cmd(%s)" % json.dumps(f"[workspace name:{DESK} silent] {cmd}", ensure_ascii=False))
+    for _ in range(80):
+        time.sleep(0.1)
+        new = [c for c in hypr("clients") or [] if c["address"] not in before and c.get("mapped", True)]
+        if new: break
+    else:
+        print("no window appeared in 8 s (it may still be starting: `vibe agent` lists what is there)", file=sys.stderr); return 1
+    for c in new:
+        if c["workspace"]["name"] != DESK:
+            dispatch('hl.dsp.window.move({ workspace = "name:%s", follow = false, window = "address:%s" })' % (DESK, c["address"]))
+            if was and was != c["address"]: dispatch('hl.dsp.focus({ window = "address:%s" })' % was)
+        print(f"{c['address']}  {c['class']}  {c['title'][:60]}")
+    return 0
+
+def agent(rest):
+    sub = rest[0] if rest else ""
+    if sub in ("show", "back", "toggle"):
+        r = subprocess.run(["hyprctl", "eval", f"VibeDesk.{sub}()"], capture_output=True, text=True)
+        if r.returncode != 0 or "rror" in r.stdout: print(r.stdout.strip() or r.stderr.strip(), file=sys.stderr); return 1
+        return 0
+    wins = desk_windows()
+    if sub == "close":
+        want = rest[1] if len(rest) > 1 else None
+        mine = [c for c in wins if not want or c["address"] == want]
+        if want and not mine: print(f"{want} is not a window on the agent's desktop", file=sys.stderr); return 1
+        for c in mine: dispatch('hl.dsp.window.close({ window = "address:%s" })' % c["address"])
+        return 0
+    if sub: print(__doc__.strip(), file=sys.stderr); return 2
+    on = (hypr("activeworkspace") or {}).get("name") == DESK
+    print(f"the agent's desktop: {len(wins)} window(s)" + (", in front" if on else ""))
+    for c in wins: print(f"  {c['address']}  {c['class']:<28} {c['title'][:60]}")
+    return 0
+
 def main():
     a = sys.argv[1:]
     if not a or a[0] in ("-h", "--help", "help"):
@@ -170,8 +292,26 @@ def main():
         out(r.get("value") if r.get("ok") else f"error: {r.get('error')}")
         return 0 if r.get("ok") else 1
     if cmd == "windows":
-        for c in json.loads(subprocess.run(["hyprctl", "-j", "clients"], capture_output=True, text=True).stdout or "[]"):
-            print(f"{c['class']:<32} ws={c['workspace']['name']:<16} {c['title'][:60]}")
+        clients = hypr("clients") or []
+        hide = {c["address"] for c in private_windows(clients)}
+        for c in clients:
+            title = "(private)" if c["address"] in hide else c["title"][:60]
+            print(f"{c['address']}  {c['class']:<32} ws={c['workspace']['name']:<16} {title}")
+        return 0
+    if cmd == "shot":
+        return shot(rest)
+    if cmd == "open" and rest:
+        return open_on_desk(rest)
+    if cmd == "agent":
+        return agent(rest)
+    if cmd == "private":
+        if rest[:1] == ["add"] and len(rest) == 2:
+            e = private.add(rest[1])
+            if not e: print(f"not a host, app:<id> or tmux:<session>: {rest[1]}", file=sys.stderr); return 1
+            print(f"{e} is private from now on (tabs of it already open: reload them). Taking one off the list is the owner's to do, by hand, in {private.own_path()}")
+            return 0
+        if rest: print(__doc__.strip(), file=sys.stderr); return 2
+        for e in sorted(private.load()): print(e)
         return 0
     if cmd == "activity":
         return activity(float(rest[0]) if rest else 4)

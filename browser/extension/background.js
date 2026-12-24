@@ -7,12 +7,16 @@
 // actions. The bus can `invoke` those and `eval` code in a tab (vibe CLI).
 // Everything applies live: open tabs get it now, new pages on load.
 // Scripts need Chrome's userScripts API ("Allow User Scripts" on the extension).
+// The bus also says which hosts are private (bus/private.py): no script is
+// registered or run there, nothing a page there sends is passed on, and an
+// invoke or eval for such a tab is refused here, whatever the bus let through.
 
 const HOST = "com.vibeos.bus";
 const styles = new Map();     // host -> css (the last one pushed)
 const applied = new Map();    // tabId -> [{ host, css }] what is in that tab now
 const scripts = new Map();    // surface -> { js, persist }
 const pages = new Map();      // tabId -> { surface, announce, record } last sent
+let privateHosts = [];        // hosts (and their subdomains) nothing may read or drive
 let port = null;
 const SHIM = "globalThis.__vibeosSend = m => chrome.runtime.sendMessage(m);\n";
 
@@ -29,6 +33,8 @@ function send(msg) {
   try { port.postMessage(Object.assign({ v: 0 }, msg)); return true; } catch { return false; }
 }
 const web = tab => tab.id && /^https?:/.test(tab.url || "");
+const isPrivate = url => { const h = hostOf(url); return privateHosts.some(p => h === p || h.endsWith("." + p)); };
+const open_ = tab => web(tab) && !isPrivate(tab.url);     // a page scripts may run in
 
 // --- styles ---------------------------------------------------------------
 async function setTab(tab) {
@@ -76,17 +82,30 @@ async function setScript(surface, js, persist) {
   if (!(await ensureWorld())) { console.warn("vibeOS: userScripts unavailable; turn on Allow User Scripts"); return; }
   try { await US().unregister({ ids: [id] }); } catch {}
   if (persist) {
-    await US().register([{ id, matches: patterns(host), js: [{ code: SHIM + js }],
+    const except = privateHosts.flatMap(patterns);
+    await US().register([{ id, matches: patterns(host), ...(except.length ? { excludeMatches: except } : {}), js: [{ code: SHIM + js }],
                            runAt: host === "*" ? "document_start" : "document_end", world: "USER_SCRIPT" }]);
   }
   for (const tab of await chrome.tabs.query({}))
-    if (web(tab) && matches(hostOf(tab.url), host)) run(tab.id, js).catch(() => {});
+    if (open_(tab) && matches(hostOf(tab.url), host)) run(tab.id, js).catch(() => {});
+}
+
+async function setPrivate(hosts) {
+  hosts = hosts.filter(h => typeof h === "string" && /^[a-z0-9.-]+$/.test(h)).sort();
+  if (JSON.stringify(hosts) === JSON.stringify(privateHosts)) return;
+  privateHosts = hosts;
+  chrome.storage.local.set({ privateHosts });
+  // Pages already open there keep the runtime until they reload, but nothing
+  // they say goes anywhere from now on.
+  for (const tab of await chrome.tabs.query({}))
+    if (web(tab) && isPrivate(tab.url) && pages.delete(tab.id)) send({ type: "gone", id: "tab-" + tab.id });
+  for (const [s, v] of scripts) await setScript(s, v.js, v.persist);
 }
 
 // --- surfaces: every page, as the runtime reports it ----------------------
 chrome.runtime.onUserScriptMessage?.addListener((msg, sender, reply) => {
   const tab = sender.tab;
-  if (!tab || !msg) return;
+  if (!tab || !msg || isPrivate(tab.url)) return;
   const id = "tab-" + tab.id, surface = "web:" + hostOf(tab.url);
   if (msg.type === "gone") { pages.delete(tab.id); send({ type: "gone", id }); return; }
   if (msg.type !== "adapter") { send(msg); return; }   // a mod's own message
@@ -109,15 +128,21 @@ async function tabFor(id) {
   // "tab-<n>", or a surface ("web:github.com": the focused matching tab, else the first).
   if (/^tab-\d+$/.test(id)) return Number(id.slice(4));
   const host = id.replace(/^web:/, "");
-  const tabs = (await chrome.tabs.query({})).filter(t => web(t) && matches(hostOf(t.url), host));
+  const tabs = (await chrome.tabs.query({})).filter(t => open_(t) && matches(hostOf(t.url), host));
   const focused = [...pages].find(([tid, p]) => tabs.some(t => t.id === tid) && p.announce && JSON.parse(p.announce).focused);
   return focused ? focused[0] : tabs[0] && tabs[0].id;
 }
+// The tab's address as it is now, not as it was when it announced itself.
+async function shut(tabId) {
+  try { return isPrivate((await chrome.tabs.get(tabId)).url); } catch { return true; }
+}
+const PRIVATE = "private: this site is on the private list, nothing may read or drive it";
 
 async function onInvoke(msg) {
   const tabId = await tabFor(msg.id);
   if (!tabId || !US()) return;
   try {
+    if (await shut(tabId)) throw PRIVATE;
     const r = await run(tabId, `globalThis.__vibeos ? globalThis.__vibeos.invoke(${JSON.stringify(msg.action)}, ${JSON.stringify(msg.args || {})}) : ({ ok: false, error: "no runtime" })`);
     send({ type: "result", id: "tab-" + tabId, action: msg.action, ok: !!(r && r.ok), value: r && r.value, error: r && r.error, req: msg.req });
   } catch (e) {
@@ -129,6 +154,7 @@ async function onEval(msg) {
   const tabId = await tabFor(msg.id || "");
   const reply = r => send(Object.assign({ type: "eval-result", req: msg.req, id: tabId ? "tab-" + tabId : msg.id }, r));
   if (!tabId) return reply({ ok: false, error: "no such tab" });
+  if (await shut(tabId)) return reply({ ok: false, error: PRIVATE });
   if (!US()) return reply({ ok: false, error: "userScripts unavailable: turn on Allow User Scripts for the vibeOS extension" });
   try {
     const value = await run(tabId, msg.code, msg.world === "MAIN" ? "MAIN" : "USER_SCRIPT");
@@ -146,6 +172,8 @@ function onMessage(msg) {
   } else if (msg.type === "script" && surf) {
     scripts.set(surf, { js: msg.js || "", persist: !!msg.persist });
     setScript(surf, msg.js || "", !!msg.persist);
+  } else if (msg.type === "private" && Array.isArray(msg.hosts)) {
+    setPrivate(msg.hosts);
   } else if (msg.type === "invoke" && typeof msg.id === "string" && (msg.id.startsWith("tab-") || msg.id.startsWith("web:"))) {
     onInvoke(msg);
   } else if (msg.type === "eval" && typeof msg.id === "string" && (msg.id.startsWith("tab-") || msg.id.startsWith("web:"))) {
@@ -165,7 +193,7 @@ function connect() {
   // Pages already running re-announce themselves to the (new) bus.
   pages.clear();
   if (US()) chrome.tabs.query({}).then(tabs => {
-    for (const t of tabs) if (web(t)) run(t.id, "globalThis.__vibeos?.sync(true)").catch(() => {});
+    for (const t of tabs) if (open_(t)) run(t.id, "globalThis.__vibeos?.sync(true)").catch(() => {});
   });
 }
 
@@ -180,11 +208,14 @@ setInterval(() => {
 // A page loading drops what was inserted: put it back.
 chrome.tabs.onUpdated.addListener((id, change, tab) => {
   if (change.status === "loading") { applied.delete(id); setTab(tab); }
+  // Gone to a private page: no runtime runs there to say the old page left.
+  if (change.url && isPrivate(change.url)) { pages.delete(id); send({ type: "gone", id: "tab-" + id }); }
 });
 
 
 // Styles survive the bus being down (and the service worker restarting).
-chrome.storage.local.get("styles").then(({ styles: saved }) => {
+chrome.storage.local.get(["styles", "privateHosts"]).then(({ styles: saved, privateHosts: hosts }) => {
+  if (Array.isArray(hosts) && !privateHosts.length) privateHosts = hosts;
   for (const [h, css] of Object.entries(saved || {})) if (!styles.has(h)) styles.set(h, css);
   setAllTabs();
   connect();

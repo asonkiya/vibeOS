@@ -1,3 +1,4 @@
 dev/shots/
 .DS_Store
 .envrc
+__pycache__/

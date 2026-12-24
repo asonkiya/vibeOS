@@ -11,8 +11,16 @@ connects late (a reloaded shell, a new view) gets current state at once, and
 it sends `gone` for surfaces whose connection drops without saying so.
 Lines that are not JSON objects with `v` and `type` are dropped. It does not
 check kinds or actions; that is each side's job.
+
+One thing it does decide: the private list (bus/private.py). A surface on it
+never appears (its announce and records stop here), an `invoke` or `eval`
+aimed at it is answered with an error instead of being passed on, and every
+client is told the list (`private`) so the browser keeps scripts out of
+those pages in the first place.
 """
 import asyncio, json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import private
 
 def sock_path():
     base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
@@ -26,6 +34,52 @@ class Bus:
         self.clients = {}       # writer -> set of surface ids it announced
         self.announces = {}     # id -> announce message
         self.records = {}       # id -> record message
+        self.private = set()    # the private list's entries
+        self.stamp = None       # of the list's files, to notice a change
+        self.hidden = set()     # ids of private surfaces that announced themselves
+        self.load_private()
+
+    def private_msg(self):
+        return {"v": 0, "type": "private", "hosts": private.hosts(self.private)}
+
+    def load_private(self):
+        st = private.stamp()
+        if st == self.stamp: return
+        self.stamp, self.private = st, private.load()
+        for sid, m in list(self.announces.items()):
+            if private.is_private(m.get("surface"), self.private): self.hide(sid)
+        self.broadcast(self.private_msg())
+
+    def hide(self, sid):
+        self.hidden.add(sid)
+        self.records.pop(sid, None)
+        if self.announces.pop(sid, None):
+            self.broadcast({"v": 0, "type": "gone", "id": sid})
+
+    def gate(self, msg, origin):
+        """True: the message stops here (the private list)."""
+        t, sid = msg.get("type"), msg.get("id")
+        if t == "private":
+            return True          # only the bus says what is private
+        if not isinstance(sid, str):
+            return t == "vim" and private.is_private("web:" + str(msg.get("host", "")), self.private)
+        if t == "announce":
+            if private.is_private(msg.get("surface"), self.private):
+                self.hide(sid); self.clients[origin].add(sid)
+                return True
+            self.hidden.discard(sid)
+        elif t in ("record", "result", "eval-result"):
+            return sid in self.hidden
+        elif t in ("invoke", "eval"):
+            if sid in self.hidden or private.is_private(sid, self.private) or private.is_private("web:" + sid, self.private):
+                no = {"v": 0, "type": "result" if t == "invoke" else "eval-result", "id": sid, "ok": False,
+                      "error": "private: this is on the private list, nothing may read or drive it", "req": msg.get("req")}
+                if t == "invoke": no["action"] = msg.get("action")
+                self._send(origin, (json.dumps(no, separators=(",", ":")) + "\n").encode())
+                return True
+        elif t == "gone":
+            self.hidden.discard(sid)
+        return False
 
     def _send(self, w, line):
         try:
@@ -55,7 +109,7 @@ class Bus:
 
     async def handle(self, reader, writer):
         self.clients[writer] = set()
-        for m in [*self.announces.values(), *self.records.values()]:
+        for m in [self.private_msg(), *self.announces.values(), *self.records.values()]:
             self._send(writer, (json.dumps(m, separators=(",", ":")) + "\n").encode())
         try:
             while line := await reader.readline():
@@ -65,6 +119,7 @@ class Bus:
                     log("dropped non-JSON line"); continue
                 if not isinstance(msg, dict) or "v" not in msg or not isinstance(msg.get("type"), str):
                     log("dropped message without v/type"); continue
+                if self.gate(msg, writer): continue
                 self.remember(msg, writer)
                 self.broadcast(msg, exclude=writer)
         except (ConnectionError, asyncio.IncompleteReadError):
@@ -72,6 +127,7 @@ class Bus:
         finally:
             owned = self.clients.pop(writer, set())
             for sid in owned:
+                self.hidden.discard(sid)
                 self.announces.pop(sid, None)
                 self.records.pop(sid, None)
                 self.broadcast({"v": 0, "type": "gone", "id": sid})
@@ -90,8 +146,12 @@ async def serve():
     server = await asyncio.start_unix_server(bus.handle, path)
     os.chmod(path, 0o600)
     log("listening at", path)
+    async def watch_private():       # the list is two small files: look once a second
+        while True:
+            await asyncio.sleep(1)
+            bus.load_private()
     async with server:
-        await server.serve_forever()
+        await asyncio.gather(server.serve_forever(), watch_private())
 
 async def send(msgs):
     _, w = await asyncio.open_unix_connection(sock_path())
