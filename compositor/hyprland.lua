@@ -201,6 +201,10 @@ hl.bind(mod .. " + SPACE",  hl.dsp.exec_cmd(qs .. " ipc call launcher toggle"))
 hl.bind(mod .. " + W",      hl.dsp.exec_cmd(qs .. " ipc call wheel open _top"))
 hl.bind(mod .. " + A",      hl.dsp.exec_cmd(qs .. " ipc call vibe toggle"))
 hl.bind(mod .. " + E",      hl.dsp.exec_cmd(qs .. " ipc call launcher act"))   -- act on what is selected
+-- The verbs every app shares (shell/bus/verbs.json says what each means where).
+for key, verb in pairs({ bracketright = "next", bracketleft = "prev", S = "search", Y = "link", D = "later" }) do
+    hl.bind(mod .. " + " .. key, hl.dsp.exec_cmd(qs .. " ipc call verbs run " .. verb))
+end
 hl.bind(mod .. " + ALT + A", hl.dsp.exec_cmd(qs .. " ipc call vibe pick"))     -- point at something first
 hl.bind(mod .. " + N",      hl.dsp.exec_cmd(qs .. " ipc call notifications toggleCenter"))
 hl.bind(mod .. " + C",      hl.dsp.exec_cmd(qs .. " ipc call control toggle"))

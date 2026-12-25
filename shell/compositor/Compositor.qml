@@ -71,6 +71,14 @@ Singleton {
     backend.sendShortcut(parts.slice(0, -1), parts[parts.length - 1]);
   }
 
+  // As sendKeys, but pressed once the keys now held are released (for use from a key bind).
+  function pressKeys(chord: string): void {
+    if (!backend) return;
+    const parts = chord.split("+");
+    if (backend.pressKeys) backend.pressKeys(parts.slice(0, -1).map(p => p.toLowerCase()), parts[parts.length - 1]);
+    else backend.sendShortcut(parts.slice(0, -1).map(p => p.toLowerCase()), parts[parts.length - 1]);
+  }
+
   IpcHandler {
     target: "compositor"
     function minimize(): void { root.minimize(""); }

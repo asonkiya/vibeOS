@@ -136,7 +136,7 @@ function M.setup(o)
     -- second one presses, so with Shift still down from typing G, Ctrl+End
     -- would arrive as Ctrl+Shift+End and select. Keys wait for the real
     -- modifiers to come up.
-    local MODKEY = { [50] = true, [62] = true, [37] = true, [105] = true, [64] = true, [108] = true }
+    local MODKEY = { [50] = true, [62] = true, [37] = true, [105] = true, [64] = true, [108] = true, [133] = true, [134] = true }
     local mods = held
     local function go()
         if #out == 0 or next(mods) then return end
@@ -415,6 +415,7 @@ function M.setup(o)
         badge()
     end
     VibeVim = {
+        keys = function(m, key) send(m or "", key); go() end,   -- press a chord for someone else (the shell's shared verbs)
         field = function(kind)                 -- the focus is in a text field ("text"), or isn't (false)
             M.field = kind or false
             M.estatus = nil

@@ -11,7 +11,7 @@ Stages (the first word says which; the text coming in is "the input"):
   read PATH                   a file's text
   do ID ACTION [k=v ...]      a surface's action (as `vibe do`); a bare word among the
                               arguments (`text`) is given the input; the output is its answer
-  eval ID JS                  JS in a page or app window; `input` is the input
+  eval ID JS                  a JS expression in a page or app window; `input` is the input
   sh: COMMAND                 a shell command: input on stdin, output from stdout
   copy                        input to the clipboard (and passed on)
   paste                       input pasted into the window in front (never typed: a line
@@ -109,7 +109,7 @@ def stage(s, data, bus):
         if len(w) < 2: raise Stop(f"{head} needs an id and " + ("an action" if head == "do" else "code"))
         resolve, request = bus
         if head == "eval":
-            r = request({"type": "eval", "id": resolve(w[0]), "code": f"const input = {json.dumps(data)};\n" + rest.split(None, 1)[1].strip("'\"")}, "eval-result")
+            r = request({"type": "eval", "id": resolve(w[0]), "code": "((input) => (" + rest.split(None, 1)[1].strip("'\"") + f"))({json.dumps(data)})"}, "eval-result")
         else:
             args = {}
             for a in w[2:]:

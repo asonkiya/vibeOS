@@ -36,11 +36,21 @@ Scope {
   // wtype's keymap and answers "key not found" until a real key is pressed:
   // then wtype sends the chord itself, to the same focused window.
   function sendShortcut(mods: var, key: string): void {
-    const m = mods.map(x => ({ ctrl: "CTRL", control: "CTRL", shift: "SHIFT", alt: "ALT", super: "SUPER", cmd: "SUPER" })[x] || x.toUpperCase());
+    // A plain loop: through a `var` argument the list can arrive as something whose map() isn't an array's.
+    const m = [], names = ({ ctrl: "CTRL", control: "CTRL", shift: "SHIFT", alt: "ALT", super: "SUPER", cmd: "SUPER" });
+    for (let i = 0; i < mods.length; i++) m.push(names[mods[i]] || String(mods[i]).toUpperCase());
     const expr = `hl.dsp.send_shortcut({ mods = ${JSON.stringify(m.join(" "))}, key = ${JSON.stringify(key)} })`;
     const w = ({ CTRL: "ctrl", SHIFT: "shift", ALT: "alt", SUPER: "logo" });
     const wt = ["wtype", ...m.flatMap(x => ["-M", w[x] || x.toLowerCase()]), "-k", key, ...m.flatMap(x => ["-m", w[x] || x.toLowerCase()])];
     Quickshell.execDetached(["sh", "-c", 'hyprctl dispatch "$1" | grep -qx ok || { shift; exec "$@"; }', "sh", expr, ...wt]);
+  }
+  // Press a chord on the second keyboard (apps/vibeos-keys, through compositor/vim.lua's
+  // VibeVim.keys): it waits until the real modifiers are up, so it is safe to
+  // call from a key bind that is still held. Only keys that keyboard knows.
+  function pressKeys(mods: var, key: string): void {
+    const m = [];
+    for (let i = 0; i < mods.length; i++) m.push(String(mods[i]).toUpperCase().replace("CONTROL", "CTRL"));
+    Quickshell.execDetached(["hyprctl", "eval", `if VibeVim and VibeVim.keys then VibeVim.keys(${JSON.stringify(m.join(" "))}, ${JSON.stringify(key)}) end`]);
   }
   // Minimized windows live on a hidden special workspace (Hyprland has no
   // minimize of its own).

@@ -1,17 +1,19 @@
 {
-  "_comment": "Per kind: how a view names and keys each action. Keys are karabiner-style codes, so the wheel and a future compositor binding table share them.",
+  "_comment": "Per kind: how a view names and keys each action. Keys are karabiner-style codes, so the wheel and a future compositor binding table share them. \"verb\" marks the action that is this kind's way of doing a shared verb (verbs.json, Verbs.qml).",
   "chapter": {
     "title": "Chapter",
     "actions": {
       "next": {
         "key": "N",
         "code": "n",
-        "label": "Next chapter"
+        "label": "Next chapter",
+        "verb": "next"
       },
       "prev": {
         "key": "P",
         "code": "p",
-        "label": "Previous chapter"
+        "label": "Previous chapter",
+        "verb": "prev"
       },
       "toc": {
         "key": "T",
@@ -32,7 +34,8 @@
       "top": {
         "key": "G",
         "code": "g",
-        "label": "Top of chapter"
+        "label": "Top of chapter",
+        "verb": "top"
       }
     }
   },
@@ -52,7 +55,8 @@
       "next": {
         "key": "N",
         "code": "n",
-        "label": "Next video"
+        "label": "Next video",
+        "verb": "next"
       },
       "back": {
         "key": "H",
@@ -103,7 +107,8 @@
       "search": {
         "key": "S",
         "code": "s",
-        "label": "Search"
+        "label": "Search",
+        "verb": "search"
       },
       "git": {
         "key": "G",
@@ -169,12 +174,14 @@
       "next": {
         "key": "N",
         "code": "n",
-        "label": "Next window"
+        "label": "Next window",
+        "verb": "next"
       },
       "prev": {
         "key": "P",
         "code": "p",
-        "label": "Previous window"
+        "label": "Previous window",
+        "verb": "prev"
       },
       "new": {
         "key": "T",
@@ -240,7 +247,8 @@
       "nextUnread": {
         "key": "U",
         "code": "u",
-        "label": "Next unread"
+        "label": "Next unread",
+        "verb": "next"
       },
       "compose": {
         "key": "M",

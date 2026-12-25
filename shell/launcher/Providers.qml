@@ -1,6 +1,7 @@
 pragma Singleton
 import Quickshell
 import QtQuick
+import Quickshell.Io
 import qs.compositor
 import qs.bus
 import qs.vibe
@@ -79,5 +80,12 @@ Singleton {
       run: () => ClipboardState.pick(t) }));
   }
 
-  readonly property var all: [...page, ...commands, ...workspaces, ...surfaces, ...apps]
+  // Pages saved for later (the "later" verb, Super+D): newest first; Return opens it.
+  FileView { id: laterFile; path: Quickshell.env("HOME") + "/.local/share/vibeos/later.jsonl"; watchChanges: true; printErrors: false; onFileChanged: reload() }
+  readonly property var later: (laterFile.text() || "").split("\n").filter(l => l).map(l => { try { return JSON.parse(l); } catch (e) { return null; } })
+    .filter(x => x && x.url).reverse().filter((x, i, all) => all.findIndex(y => y.url === x.url) === i).slice(0, 40).map(x => ({
+      title: x.title || x.url, subtitle: "saved for later  ·  " + x.url.replace(/^https?:\/\/(www\.)?/, ""), tag: "later", glyph: "\uf02e", boost: -1,
+      run: () => Qt.openUrlExternally(x.url) }))
+
+  readonly property var all: [...page, ...commands, ...workspaces, ...surfaces, ...later, ...apps]
 }

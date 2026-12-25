@@ -1,0 +1,18 @@
+{
+  "_comment": [
+    "The verbs every app shares, each on one key wherever you are (compositor/hyprland.lua binds them;",
+    "IPC `verbs run NAME`). Verbs.qml resolves one against what is in front, in this order:",
+    "1. an action of the focused bus surface marked with this verb in kinds.json (\"verb\": \"next\");",
+    "2. `pipe`: a bodge (plumb/pipe.py) run for a web page or app window on the bus, {id} filled in;",
+    "3. `apps`: a key chord for the app in front (a regex on its app id);",
+    "4. `keys`: the chord most apps use for it. Nothing fits: a notification says so."
+  ],
+  "next":   { "label": "Next", "key": "Super ]", "apps": { "nautilus": "alt+Right" }, "keys": "ctrl+Tab" },
+  "prev":   { "label": "Previous", "key": "Super [", "apps": { "nautilus": "alt+Left" }, "keys": "ctrl+shift+Tab" },
+  "search": { "label": "Search here", "key": "Super S", "apps": { "discord|slack|whatsapp": "ctrl+k" }, "keys": "ctrl+f" },
+  "top":    { "label": "Go to the top", "key": "", "keys": "ctrl+Home" },
+  "link":   { "label": "Copy a link to this", "key": "Super Y",
+              "pipe": "eval {id} location.href | copy | notify Link copied" },
+  "later":  { "label": "Save for later", "key": "Super D",
+              "pipe": "eval {id} JSON.stringify({ title: document.title, url: location.href, at: Date.now() }) | append ~/.local/share/vibeos/later.jsonl | notify Saved for later" }
+}

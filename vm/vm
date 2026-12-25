@@ -40,7 +40,7 @@ code() {
     super|cmd|meta) echo 115 ;; ctrl|control) echo 37 ;; shift) echo 50 ;; alt|opt|option) echo 64 ;;
     return|enter) echo 36 ;; escape|esc) echo 9 ;; tab) echo 23 ;; space) echo 65 ;; backspace) echo 22 ;;
     up) echo 98 ;; down) echo 104 ;; left) echo 100 ;; right) echo 102 ;;   # XFree86 codes here
-    minus) echo 20 ;; equal) echo 21 ;; slash) echo 61 ;; comma) echo 59 ;; period) echo 60 ;;
+    minus) echo 20 ;; equal) echo 21 ;; bracketleft|'[') echo 34 ;; bracketright|']') echo 35 ;; slash) echo 61 ;; comma) echo 59 ;; period) echo 60 ;;
     grave) echo 49 ;; f[1-9]|f10) echo $(( ${k#f} + 66 )) ;;
     [1-9]) echo $(( k + 9 )) ;; 0) echo 19 ;;
     *) local r row base rest
