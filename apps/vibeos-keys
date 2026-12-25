@@ -15,8 +15,11 @@ It reads lines appended to $XDG_RUNTIME_DIR/vibeos/keys:
 
 mods: any of C (Ctrl), S (Shift), A (Alt), or "-" for none. key: a name from
 KEYS below. A plain file, not a pipe: the compositor writing to it can never
-block on us. Only what is in KEYS can be pressed: navigation and editing keys
-and the letters of a few shortcuts. Never Return, never Delete.
+block on us. By name, only what is in KEYS can be pressed: navigation and
+editing keys and the letters of a few shortcuts, never Return, never Delete:
+that is all the vim layer may do. A recorded macro replays the owner's own
+keys, whatever they were, as "#<evdev code>" (plumb/pipe.py's `keys` stage,
+which the vibe agent may not run, and which won't press Return in a chat app).
 One instance (flock); started by compositor/restart-shell.sh.
 """
 import array, ctypes, fcntl, os, select, socket, struct, subprocess, sys, time
@@ -131,9 +134,12 @@ def main():
             *lines, pending = pending.split(b"\n")
             for line in lines:
                 parts = line.decode("ascii", "replace").split()
-                if len(parts) != 2 or parts[1] not in KEYS: continue
+                if len(parts) != 2: continue
+                raw = parts[1][1:] if parts[1].startswith("#") else ""
+                if not (parts[1] in KEYS or (raw.isdigit() and 0 < int(raw) < 249)): continue
                 mods = sum(MODS.get(c, 0) for c in parts[0]) if parts[0] != "-" else 0
-                kb.press(mods, KEYS[parts[1]])
+                kb.press(mods, int(raw) if raw else KEYS[parts[1]])
+                if raw: time.sleep(0.008)        # a macro's keys at a pace every app keeps up with
         elif f.tell() > 1 << 20 and time.time() - last > 5 and not pending:
             f.truncate(0); f.seek(0)         # quiet for a while: start the file over
 

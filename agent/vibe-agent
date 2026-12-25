@@ -55,7 +55,11 @@ Plumbing: what the desktop can do with a piece of text (a link, a path, a commit
 table, plumb/rules.json (kinds, then verbs per kind); Spotlight and the selection key (Super+E) both
 read it, so a new kind of thing or a new verb is an entry there, not code. `bin/vibe plumb TEXT` shows
 what something is. Joining apps together: `bin/vibe run 'stage | stage'` (plumb/pipe.py lists the
-stages), saved with `bin/vibe bodge NAME 'PIPE' title=... on=KIND key=...`.
+stages; `llm WORDS` has a model work on the text), saved with `bin/vibe bodge NAME 'PIPE' title=... on=KIND key=...`,
+or, when it branches or joins, `bin/vibe bodge NAME --json '{"title": .., "nodes": {"a": {"stage": "..", "x": 0, "y": 0}}, "wires": [["a", "b"]]}'`
+(steps 190 apart across, 90 down). Asked for a bodge, make one this way and try it with `bin/vibe run NAME` where that is
+harmless. A bodge you save or change waits for the owner to keep it (the Bodges window, Super+B) before its key or verb
+works, and you can't run `sh:` or `keys` steps: say so in your last line.
 Finish with one or two plain sentences saying what changed."""
 
 

@@ -7,6 +7,7 @@ import qs.bus
 import qs.vibe
 import qs.system
 import qs.clipboard
+import qs.bodge
 
 // Everything the launcher can find. An item is
 //   { title, subtitle, tag, run: function, icon? (an icon name, shown instead of the tag) }
@@ -87,5 +88,10 @@ Singleton {
       title: x.title || x.url, subtitle: "saved for later  ·  " + x.url.replace(/^https?:\/\/(www\.)?/, ""), tag: "later", glyph: "\uf02e", boost: -1,
       run: () => Qt.openUrlExternally(x.url) }))
 
-  readonly property var all: [...page, ...commands, ...workspaces, ...surfaces, ...later, ...apps]
+  // Saved bodges and macros the owner has kept run by name; the window is "Bodges".
+  readonly property var bodges: [{ title: "Bodges", subtitle: "steps wired together, and recorded macros", tag: "vibe", glyph: "\uf0d0", run: () => BodgeState.open = true }]
+    .concat(BodgeState.list.filter(b => b.kept && !b.broken).map(b => ({
+      title: b.title, subtitle: (b.macro ? "macro" : "bodge") + (b.pipe ? "  ·  " + b.pipe.slice(0, 70) : ""), tag: "run", glyph: "\uf0d0", boost: -1,
+      run: () => BodgeState.run(b.name) })))
+  readonly property var all: [...page, ...commands, ...workspaces, ...surfaces, ...later, ...bodges, ...apps]
 }

@@ -14,6 +14,7 @@ import qs.compositor
 import qs.overview
 import qs.clipboard
 import qs.bus
+import qs.bodge
 
 ShellRoot {
   // Quickshell's per-file watch misses some atomic saves (Docker bind mounts,
@@ -24,7 +25,7 @@ ShellRoot {
 
   Dev {}
   // Singletons load when first used; these only answer IPC, so use them here.
-  readonly property var ipcOnly: [Snap, Media, Health, Activity, Verbs]
+  readonly property var ipcOnly: [Snap, Media, Health, Activity, Verbs, BodgeState]
 
   Wallpaper {}
   Dock {}
@@ -52,4 +53,6 @@ ShellRoot {
   IdleLock {}
   MissionControl {}
   ClipboardPanel {}
+  Bodges {}
+  Recorder {}
 }

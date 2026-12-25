@@ -395,6 +395,15 @@ hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 -- Keys for saved bodges (`vibe bodge NAME ... key=...` writes this file).
 pcall(dofile, (os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/vibeos/bodge-keys.lua")
 
+-- Bodges (shell/bodge/): the window, and recording a macro (compositor/macro.lua,
+-- which also presses a bodge's `keys` steps).
+do
+    local ok, err = pcall(dofile, repo .. "/compositor/macro.lua")
+    if not ok then hl.notification.create({ text = "vibeOS: macros failed to load: " .. tostring(err), timeout = 8000 }) end
+end
+hl.bind(mod .. " + B", hl.dsp.exec_cmd(qs .. " ipc call bodges toggle"))
+hl.bind(mod .. " + SHIFT + M", hl.dsp.exec_cmd(qs .. " ipc call bodges record"))
+
 -- Vim keys for native apps (compositor/vim.lua). Guarded: a mistake there must
 -- not take the rest of this file with it.
 do

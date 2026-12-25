@@ -367,7 +367,7 @@ function M.setup(o)
         if ok and M.ctx[w.address] == nil then M.ctx[w.address] = files(w) and "list" or "text" end
         M.visual = false; M.one = false; M.wait = nil; clear()
         if esc then esc:set_enabled(ok and true or false) end
-        enable(ok and M.modes[w.address] == true)
+        enable((ok and M.modes[w.address] == true) or false)
         badge()
     end
     -- Entering Normal mode with a text field focused: the input method is asked

@@ -1,0 +1,549 @@
+import Quickshell
+import Quickshell.Wayland
+import QtQuick
+import qs
+import qs.vibe
+
+// The Bodges window (Super+B): the saved bodges and macros on the left, the one
+// chosen as a graph of steps in the middle (the trigger first, then each step
+// wired to the next), the chosen step on the right, what the last run gave at
+// each step underneath, and a line to tell vibe what to change. Keyboard
+// first: h j k l move between steps, a adds one after, w wires, d deletes,
+// Return edits, r runs, u undoes. The mouse drags steps, and drags a wire from
+// a step's right-hand dot onto another step. Every change saves at once
+// (BodgeState); the work itself is plumb/pipe.py's.
+LazyLoader {
+  active: BodgeState.open
+
+  PanelWindow {
+    id: win
+    screen: Quickshell.screens[0]
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusionMode: ExclusionMode.Normal
+    exclusiveZone: 0
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    WlrLayershell.namespace: "vibeos-bodges"
+    color: Qt.rgba(0, 0, 0, 0.2)
+    MouseArea { anchors.fill: parent; onClicked: BodgeState.open = false }
+
+    readonly property int nw: 160
+    readonly property int nh: 54
+    property point off: Qt.point(0, 0)  // where the graph's own coordinates sit on the canvas
+    readonly property var cur: BodgeState.cur
+    readonly property var ids: Object.keys(BodgeState.g.nodes)
+    readonly property var sources: ids.filter(i => !BodgeState.g.wires.some(w => w[1] === i))
+    readonly property var steps: { const m = {}; for (const s of (cur && cur.last ? cur.last.steps : [])) m[s.id] = s; return m; }
+    readonly property var node: BodgeState.g.nodes[BodgeState.sel] || null
+    readonly property color faint: Qt.alpha(Theme.text, 0.62)
+
+    function fit(): void {
+      const ns = Object.values(BodgeState.g.nodes);
+      off = ns.length ? Qt.point(214 - Math.min(...ns.map(n => n.x)), 78 - Math.min(...ns.map(n => n.y))) : Qt.point(214, 78);
+    }
+    readonly property string fitKey: BodgeState.name + ":" + ids.length
+    onFitKeyChanged: fit()
+    Component.onCompleted: { fit(); keys.forceActiveFocus(); }
+    // Where a step (or "@", the trigger) is drawn.
+    function at(id: string): point {
+      if (id === "@") {
+        const ys = sources.map(i => BodgeState.g.nodes[i].y);
+        return Qt.point(24, (ys.length ? Math.min(...ys) : 0) + off.y);
+      }
+      const n = BodgeState.g.nodes[id];
+      return n ? Qt.point(n.x + off.x, n.y + off.y) : Qt.point(0, 0);
+    }
+    // The nearest step in a direction, as vim's h j k l would have it.
+    function go(dx: int, dy: int): void {
+      const here = at(BodgeState.sel), all = ["@"].concat(ids).filter(i => i !== BodgeState.sel);
+      let best = "", score = 1e9;
+      for (const i of all) {
+        const p = at(i), ax = (p.x - here.x) * dx + (p.y - here.y) * dy, off2 = Math.abs((p.x - here.x) * dy) + Math.abs((p.y - here.y) * dx);
+        if (ax <= 4) continue;
+        const s = ax + off2 * 2.2;
+        if (s < score) { score = s; best = i; }
+      }
+      if (best) { if (BodgeState.mode === "wire") BodgeState.wireTo = best; else BodgeState.sel = best; }
+    }
+    function edit(): void { if (BodgeState.sel === "@") titleField.grab(true); else stageField.grab(false); }
+    function triggerText(b): string {
+      if (!b) return "";
+      const t = [b.key ? b.key.split(/\s*\+\s*/).map(w => w.length > 1 ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w).join(" ") : "", b.on ? "on " + (b.on === "any" ? "anything" : "a " + b.on) : ""].filter(x => x);
+      return t.length ? t.join(", ") : "by name";
+    }
+    function when(at: int): string {
+      const d = new Date(at * 1000);
+      return (d.toDateString() === new Date().toDateString() ? "today " : Qt.formatDate(d, "d MMM ")) + Qt.formatTime(d, "HH:mm");
+    }
+
+    component Label: Text { color: Theme.text; font { family: Theme.uiFont; pixelSize: Theme.fontSize } }
+    component Small: Text { color: Qt.alpha(Theme.text, 0.62); font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 } }
+    component Head: Text { color: Qt.alpha(Theme.text, 0.62); font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1; weight: Font.DemiBold } }
+    component Key: Rectangle {
+      property string k
+      width: Math.max(17, kt.implicitWidth + 10); height: 17; radius: 5; color: Qt.alpha(Theme.text, 0.13)
+      Text { id: kt; anchors.centerIn: parent; text: parent.k; color: Theme.text; font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2; weight: Font.DemiBold } }
+    }
+    component Btn: Rectangle {
+      id: btn
+      property string label
+      property string k: ""
+      property bool primary: false
+      signal clicked()
+      width: br.implicitWidth + 20; height: 24; radius: 7
+      color: primary ? Theme.accent : bh.hovered ? Qt.alpha(Theme.text, 0.16) : Qt.alpha(Theme.text, 0.1)
+      Row {
+        id: br; anchors.centerIn: parent; spacing: 6
+        Text { text: btn.label; color: btn.primary ? Theme.onAccent : Theme.text; font { family: Theme.uiFont; pixelSize: Theme.fontSize; weight: Font.DemiBold } }
+        Text { visible: btn.k !== ""; text: btn.k; color: btn.primary ? Theme.onAccent : Qt.alpha(Theme.text, 0.62); font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 } }
+      }
+      HoverHandler { id: bh }
+      TapHandler { onTapped: btn.clicked() }
+    }
+    // A labelled line of text that saves on Return.
+    component Field: Column {
+      id: fld
+      property string label
+      property string value
+      property string hint: ""
+      property bool mono: false
+      signal commit(string text)
+      signal done()
+      function grab(all): void { input.forceActiveFocus(); if (all) input.selectAll(); else input.cursorPosition = input.length; }
+      onDone: input.text = Qt.binding(() => fld.value)   // typing broke the binding
+      width: parent ? parent.width : 200; spacing: 4
+      Head { text: fld.label }
+      Rectangle {
+        width: parent.width; height: Math.max(26, input.contentHeight + 10); radius: 8
+        color: Theme.crust; border { width: 1; color: input.activeFocus ? Theme.accent : Qt.alpha(Theme.text, 0.14) }
+        TextEdit {
+          id: input
+          anchors { fill: parent; leftMargin: 9; rightMargin: 9; topMargin: 5 }
+          text: fld.value
+          wrapMode: TextEdit.Wrap
+          color: Theme.text; selectionColor: Theme.accent
+          font { family: fld.mono ? Theme.font : Theme.uiFont; pixelSize: Theme.fontSize }
+          Keys.onPressed: e => {
+            if (e.key === Qt.Key_Escape) { text = fld.value; fld.done(); e.accepted = true; }
+            else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { fld.commit(text); fld.done(); e.accepted = true; }
+          }
+          Small { visible: !parent.text && !parent.activeFocus; text: fld.hint }
+        }
+      }
+    }
+
+    Rectangle {
+      id: panel
+      anchors.centerIn: parent
+      width: Math.min(1240, parent.width - 80); height: Math.min(740, parent.height - 80)
+      radius: 14
+      color: Theme.base
+      border { color: Qt.alpha(Theme.text, 0.14); width: 1 }
+      clip: true
+      MouseArea { anchors.fill: parent; onPressed: keys.forceActiveFocus() }
+
+      // --- every key, when no text field has them ---
+      Item {
+        id: keys
+        focus: true
+        Keys.onPressed: e => {
+          const k = e.text, S = BodgeState, shift = e.modifiers & Qt.ShiftModifier;
+          e.accepted = true;
+          if (e.key === Qt.Key_Escape) { if (BodgeState.mode) BodgeState.mode = ""; else S.open = false; }
+          else if (BodgeState.mode === "wire") {
+            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || k === "w") { if (BodgeState.wireTo && BodgeState.wireTo !== "@") S.wire(S.sel, BodgeState.wireTo); BodgeState.mode = ""; }
+            else if (k === "h" || e.key === Qt.Key_Left) win.go(-1, 0); else if (k === "l" || e.key === Qt.Key_Right) win.go(1, 0);
+            else if (k === "k" || e.key === Qt.Key_Up) win.go(0, -1); else if (k === "j" || e.key === Qt.Key_Down) win.go(0, 1);
+          }
+          else if (k === "h" || e.key === Qt.Key_Left) win.go(-1, 0); else if (k === "l" || e.key === Qt.Key_Right) win.go(1, 0);
+          else if (k === "k" || e.key === Qt.Key_Up) win.go(0, -1); else if (k === "j" || e.key === Qt.Key_Down) win.go(0, 1);
+          else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) {
+            const n = S.list.length, i = S.list.findIndex(b => b.name === S.name);
+            if (n) S.show(S.list[(i + (e.key === Qt.Key_Tab ? 1 : n - 1)) % n].name);
+          }
+          else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || k === "i") win.edit();
+          else if (k === "a" && S.name) { BodgeState.mode = "add"; }
+          else if (k === "w" && win.node) { BodgeState.wireTo = ""; BodgeState.mode = "wire"; }
+          else if ((k === "d" || k === "x") && win.node) S.removeNode(S.sel);
+          else if (k === "r" && S.name) S.run(S.name);
+          else if (k === "u") S.undoLast();
+          else if (k === "n") S.create();
+          else if (k === "K" && win.cur && !win.cur.kept) S.keepIt(S.name);
+          else if (k === "D" && S.name) S.remove(S.name);
+          else if (k === " ") tell.forceActiveFocus();
+          else e.accepted = false;
+        }
+      }
+
+      // --- the list ---
+      Rectangle {
+        id: side
+        width: 204; height: parent.height
+        color: Theme.mantle
+        Column {
+          anchors { fill: parent; margins: 8 }
+          spacing: 1
+          Label { text: "Bodges"; leftPadding: 10; topPadding: 6; bottomPadding: 6; font { pixelSize: Theme.fontSize + 2; weight: Font.Bold } }
+          Repeater {
+            model: [false, true]
+            Column {
+              required property bool modelData
+              width: parent.width; spacing: 1
+              Head { visible: modelData && BodgeState.list.some(b => b.macro); text: "Macros"; leftPadding: 10; topPadding: 10; bottomPadding: 4 }
+              Repeater {
+                model: BodgeState.list.filter(b => !!b.macro === modelData)
+                Rectangle {
+                  required property var modelData
+                  readonly property bool on: modelData.name === BodgeState.name
+                  width: parent.width; height: 27; radius: 8
+                  color: on ? Qt.alpha(Theme.accent, 0.2) : ih.hovered ? Qt.alpha(Theme.text, 0.07) : "transparent"
+                  Label {
+                    x: 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - tag.width - 26; elide: Text.ElideRight
+                    text: modelData.title; font.weight: parent.on ? Font.DemiBold : Font.Normal
+                  }
+                  Small {
+                    id: tag; anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                    text: modelData.broken ? "broken" : !modelData.kept ? "not kept" : win.triggerText(modelData)
+                    color: modelData.broken || !modelData.kept ? Theme.accent : win.faint
+                  }
+                  HoverHandler { id: ih }
+                  TapHandler { onTapped: { BodgeState.show(modelData.name); keys.forceActiveFocus(); } }
+                }
+              }
+            }
+          }
+        }
+        Column {
+          anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 12 }
+          spacing: 7
+          Row { spacing: 8; Key { k: "n" } Small { text: "New bodge" } }
+          Row { spacing: 8; Key { k: "Super Shift M" } Small { text: "Record a macro" } }
+          Row { spacing: 8; Key { k: "Tab" } Small { text: "Next in the list" } }
+        }
+        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Qt.alpha(Theme.text, 0.1) }
+      }
+
+      // --- the step chosen ---
+      Rectangle {
+        id: insp
+        anchors.right: parent.right
+        width: 264; height: parent.height
+        color: Theme.mantle
+        Rectangle { width: 1; height: parent.height; color: Qt.alpha(Theme.text, 0.1) }
+        Column {
+          visible: !!win.cur && BodgeState.sel === "@"
+          anchors { fill: parent; margins: 14 }
+          spacing: 12
+          Column { width: parent.width; spacing: 2
+            Label { text: "When it runs"; font { pixelSize: Theme.fontSize + 2; weight: Font.DemiBold } }
+            Small { width: parent.width; wrapMode: Text.Wrap; text: "Always by its name, from Spotlight or `vibe run`. A key or a kind of thing makes it quicker to reach." } }
+          Field { id: titleField; label: "Name"; value: win.cur ? win.cur.title : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("title", t) }
+          Field { label: "Key"; hint: "SUPER + F6"; value: win.cur ? win.cur.key : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("key", t) }
+          Field { label: "Offer it for"; hint: "url, file, text, any..."; value: win.cur ? win.cur.on : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("on", t) }
+          Small { width: parent.width; wrapMode: Text.Wrap; text: "Offered for a kind of thing, it shows among that thing's actions (Super E, Spotlight) and starts with it as its input." }
+          Column { width: parent.width; spacing: 4
+            Head { text: "As text" }
+            Small { width: parent.width; wrapMode: Text.Wrap; font.family: win.cur && win.cur.pipe ? Theme.font : Theme.uiFont
+                    text: win.cur ? (win.cur.pipe || "It branches or joins, so it has no one-line form.") : "" } }
+          Small { text: "vibe run " + BodgeState.name; font.family: Theme.font }
+        }
+        Column {
+          visible: !!win.node
+          anchors { fill: parent; margins: 14 }
+          spacing: 12
+          Column { width: parent.width; spacing: 2
+            Label { text: win.node ? win.node.title : ""; font { pixelSize: Theme.fontSize + 2; weight: Font.DemiBold } }
+            Small { width: parent.width; wrapMode: Text.Wrap
+                    text: { const c = win.node && BodgeState.catalog.find(c => c.title === win.node.title); return c ? c.hint : win.node && /^do /.test(win.node.stage) ? "An action of something open" : ""; } } }
+          Field { id: stageField; label: "Step"; mono: true; value: win.node ? win.node.stage : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setStage(BodgeState.sel, t) }
+          Column { width: parent.width; spacing: 4
+            Head { text: "Comes in from" }
+            Small { visible: !BodgeState.g.wires.some(w => w[1] === BodgeState.sel); text: "What the bodge starts with" }
+            Repeater {
+              model: BodgeState.g.wires.filter(w => w[1] === BodgeState.sel)
+              Row { required property var modelData; spacing: 8
+                Label { text: (BodgeState.g.nodes[modelData[0]] || {}).title || "" }
+                Small { text: "remove"; color: Theme.link; TapHandler { onTapped: BodgeState.wire(modelData[0], modelData[1]) } } }
+            } }
+          Column { width: parent.width; spacing: 4
+            Head { text: "Goes out to" }
+            Small { visible: !BodgeState.g.wires.some(w => w[0] === BodgeState.sel); text: "Nothing: an end of the bodge" }
+            Repeater {
+              model: BodgeState.g.wires.filter(w => w[0] === BodgeState.sel)
+              Row { required property var modelData; spacing: 8
+                Label { text: (BodgeState.g.nodes[modelData[1]] || {}).title || "" }
+                Small { text: "remove"; color: Theme.link; TapHandler { onTapped: BodgeState.wire(modelData[0], modelData[1]) } } }
+            } }
+          Column {
+            readonly property var st: win.steps[BodgeState.sel] || null
+            visible: !!st
+            width: parent.width; spacing: 4
+            Head { text: "Last time" }
+            Small { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 9; elide: Text.ElideRight
+                    color: parent.st && parent.st.state === "failed" ? Theme.urgent : Theme.text
+                    text: !parent.st ? "" : parent.st.state === "failed" ? parent.st.error : parent.st.state === "skipped" ? "Not reached"
+                          : (parent.st.out !== undefined ? parent.st.out : "From a chat app: not kept (" + parent.st.size + ")") } }
+        }
+      }
+
+      // --- the graph ---
+      Item {
+        id: mid
+        anchors { left: side.right; right: insp.left; top: parent.top; bottom: parent.bottom }
+        Rectangle {
+          id: canvasBox
+          anchors { left: parent.left; right: parent.right; top: parent.top; bottom: runs.top }
+          color: Theme.crust
+          clip: true
+          Canvas {
+            id: wires
+            anchors.fill: parent
+            property var deps: [BodgeState.g, BodgeState.sel, BodgeState.mode, BodgeState.wireTo, win.off, pull.to, pull.from, Theme.day]
+            onDepsChanged: requestPaint()
+            onPaint: {
+              const c = getContext("2d");
+              c.reset();
+              // A grid of dots.
+              c.fillStyle = Qt.alpha(Theme.text, 0.09);
+              for (let x = 9; x < width; x += 18) for (let y = 9; y < height; y += 18) c.fillRect(x, y, 1, 1);
+              const line = (a, b, col, dash) => {
+                c.beginPath(); c.strokeStyle = col; c.lineWidth = 1.5; c.setLineDash(dash ? [5, 4] : []);
+                const bend = Math.max(28, Math.abs(b.x - a.x) / 2);
+                c.moveTo(a.x, a.y); c.bezierCurveTo(a.x + bend, a.y, b.x - bend, b.y, b.x, b.y); c.stroke();
+              };
+              const out = i => { const p = win.at(i); return Qt.point(p.x + win.nw, p.y + win.nh / 2); };
+              const into = i => { const p = win.at(i); return Qt.point(p.x, p.y + win.nh / 2); };
+              for (const i of win.sources) line(out("@"), into(i), Qt.alpha(Theme.accent, 0.55), false);
+              for (const w of BodgeState.g.wires)
+                line(out(w[0]), into(w[1]), w[0] === BodgeState.sel || w[1] === BodgeState.sel ? Theme.accent : Qt.alpha(Theme.text, 0.5), false);
+              if (BodgeState.mode === "wire" && BodgeState.wireTo && BodgeState.wireTo !== "@") line(out(BodgeState.sel), into(BodgeState.wireTo), Theme.accent, true);
+              if (pull.from) line(out(pull.from), pull.to, Theme.accent, true);
+            }
+          }
+          QtObject { id: pull; property string from: ""; property point to: Qt.point(0, 0) }
+
+          Row {
+            x: 24; y: 18; spacing: 10
+            Label { text: win.cur ? win.cur.title : "No bodges yet"; font { pixelSize: Theme.fontSize + 4; weight: Font.DemiBold } }
+            Small { anchors.baseline: parent.children[0].baseline
+                    text: !win.cur ? "Press n for a new one, or ask vibe for one" : win.cur.broken ? win.cur.broken : BodgeState.busy ? "running" : win.cur.macro ? "a recorded macro" : "" }
+          }
+          Row {
+            anchors { right: parent.right; rightMargin: 16 }
+            y: 16; spacing: 6
+            visible: !!win.cur
+            Btn { label: "Run"; k: "r"; primary: true; onClicked: BodgeState.run(BodgeState.name) }
+            Btn { label: "Add a step"; k: "a"; onClicked: { BodgeState.mode = "add"; } }
+            Btn { label: "Delete"; k: "D"; onClicked: BodgeState.remove(BodgeState.name) }
+          }
+
+          // Not the owner's yet.
+          Rectangle {
+            visible: !!win.cur && !win.cur.kept && !win.cur.broken
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 40 }
+            width: nk.implicitWidth + 24; height: 34; radius: 10
+            color: Theme.surface; border { width: 1; color: Theme.accent }
+            Row {
+              id: nk; anchors.centerIn: parent; spacing: 10
+              Label { anchors.verticalCenter: parent.verticalCenter; text: "vibe wrote or changed this. It has no key and is offered nowhere until you keep it." }
+              Btn { label: "Keep"; k: "K"; primary: true; onClicked: BodgeState.keepIt(BodgeState.name) }
+            }
+          }
+
+          // The trigger, then the steps.
+          Rectangle {
+            visible: !!win.cur
+            x: win.at("@").x; y: win.at("@").y; width: win.nw; height: win.nh; radius: 10
+            color: Theme.surface
+            border { width: BodgeState.sel === "@" || BodgeState.wireTo === "@" ? 2 : 1; color: BodgeState.sel === "@" ? Theme.accent : Qt.alpha(Theme.accent, 0.6) }
+            Column { x: 11; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 22; spacing: 1
+              Label { text: "Starts"; color: Theme.accent; font.weight: Font.DemiBold }
+              Small { width: parent.width; elide: Text.ElideRight; text: win.triggerText(win.cur) } }
+            TapHandler { onTapped: { BodgeState.sel = "@"; keys.forceActiveFocus(); } }
+          }
+          Repeater {
+            model: win.ids
+            Rectangle {
+              id: nd
+              required property string modelData
+              readonly property var n: BodgeState.g.nodes[modelData] || ({})
+              readonly property var st: win.steps[modelData] || null
+              readonly property bool on: BodgeState.sel === modelData
+              x: win.at(modelData).x; y: win.at(modelData).y; width: win.nw; height: win.nh; radius: 10
+              color: Theme.surface
+              border { width: on || BodgeState.wireTo === modelData ? 2 : 1
+                       color: on ? Theme.accent : BodgeState.wireTo === modelData ? Theme.link : st && st.state === "failed" ? Theme.urgent : Qt.alpha(Theme.text, 0.18) }
+              Column { x: 11; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 22; spacing: 1
+                Label { width: parent.width; elide: Text.ElideRight; text: nd.n.title || ""; font.weight: Font.DemiBold }
+                Small { width: parent.width; elide: Text.ElideRight; text: nd.n.sub || (nd.n.title && nd.n.stage !== nd.n.title.toLowerCase() ? nd.n.stage : "") } }
+              MouseArea {
+                anchors.fill: parent
+                drag.target: parent; drag.threshold: 4
+                onPressed: { BodgeState.sel = nd.modelData; keys.forceActiveFocus(); }
+                onDoubleClicked: win.edit()
+                onPositionChanged: if (drag.active) BodgeState.move(nd.modelData, Math.max(win.nw + 54 - win.off.x, nd.x - win.off.x), nd.y - win.off.y)
+                onReleased: if (drag.active) BodgeState.commit()
+              }
+              // Drag from the dot to wire this step to another.
+              Rectangle {
+                x: parent.width - 5; y: parent.height / 2 - 5; width: 10; height: 10; radius: 5
+                color: Theme.crust; border { width: 1.5; color: ph.hovered || nd.on ? Theme.accent : Qt.alpha(Theme.text, 0.6) }
+                HoverHandler { id: ph; cursorShape: Qt.CrossCursor }
+                MouseArea {
+                  anchors { fill: parent; margins: -5 }
+                  preventStealing: true
+                  onPressed: m => { pull.from = nd.modelData; pull.to = mapToItem(canvasBox, m.x, m.y); }
+                  onPositionChanged: m => pull.to = mapToItem(canvasBox, m.x, m.y)
+                  onReleased: m => {
+                    const p = mapToItem(canvasBox, m.x, m.y);
+                    const hit = win.ids.find(i => { const q = win.at(i); return p.x >= q.x && p.x <= q.x + win.nw && p.y >= q.y && p.y <= q.y + win.nh; });
+                    if (hit) BodgeState.wire(pull.from, hit);
+                    pull.from = "";
+                  }
+                }
+              }
+              Rectangle { visible: BodgeState.g.wires.some(w => w[1] === nd.modelData) || win.sources.includes(nd.modelData)
+                          x: -4; y: parent.height / 2 - 4; width: 8; height: 8; radius: 4; color: Theme.crust; border { width: 1.5; color: Qt.alpha(Theme.text, 0.6) } }
+            }
+          }
+          Small {
+            visible: !!win.cur && !win.ids.length
+            x: 214; y: 96
+            text: "No steps yet. Press a to add the first."
+          }
+
+          Row {
+            anchors { left: parent.left; leftMargin: 24; bottom: parent.bottom; bottomMargin: 12 }
+            spacing: 14
+            Small { visible: BodgeState.mode === "wire"; color: Theme.accent; text: "Wire to: move with h j k l, Return to join or part, Escape to leave" }
+            Repeater {
+              model: BodgeState.mode === "wire" || !win.cur ? [] : [["h j k l", "move"], ["a", "add after"], ["w", "wire"], ["d", "delete"], ["Return", "edit"], ["u", "undo"], ["Space", "tell vibe"]]
+              Row { required property var modelData; spacing: 5; Key { k: modelData[0] } Small { text: modelData[1] } }
+            }
+          }
+
+          // Adding a step: the kinds there are, and what the open apps can do.
+          Rectangle {
+            id: palette
+            visible: BodgeState.mode === "add"
+            onVisibleChanged: if (visible) { find.text = ""; pick = 0; find.forceActiveFocus(); }
+            anchors.centerIn: parent
+            width: 420; height: 46 + Math.min(found.length, 9) * 30 + 10; radius: 12
+            color: Theme.base; border { width: 1; color: Theme.accent }
+            property int pick: 0
+            readonly property var all: BodgeState.catalog.concat(BodgeState.actions.map(a => ({ stage: a.stage, title: a.title, hint: a.hint + (a.kind ? " (" + a.kind + ")" : "") })))
+            readonly property var found: { const q = find.text.toLowerCase(); return all.filter(c => !q || (c.title + " " + c.hint + " " + c.stage).toLowerCase().includes(q)); }
+            function take(i: int): void {
+              const c = found[i];
+              BodgeState.mode = "";
+              if (!c) { keys.forceActiveFocus(); return; }
+              BodgeState.add(c.stage);
+              if (/ $|~\/$/.test(c.stage)) stageField.grab(false); else keys.forceActiveFocus();
+            }
+            MouseArea { anchors.fill: parent }
+            TextInput {
+              id: find
+              x: 14; y: 12; width: parent.width - 28; height: 24
+              color: Theme.text; selectionColor: Theme.accent
+              font { family: Theme.uiFont; pixelSize: Theme.fontSize + 2 }
+              onTextChanged: palette.pick = 0
+              Small { visible: !parent.text; text: win.node ? "Add after " + win.node.title : "Add a step"; font.pixelSize: Theme.fontSize + 2 }
+              Keys.onPressed: e => {
+                const n = Math.min(palette.found.length, 9);
+                if (e.key === Qt.Key_Escape) { BodgeState.mode = ""; keys.forceActiveFocus(); }
+                else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) palette.pick = (palette.pick + 1) % Math.max(n, 1);
+                else if (e.key === Qt.Key_Up || e.key === Qt.Key_Backtab) palette.pick = (palette.pick - 1 + n) % Math.max(n, 1);
+                else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) palette.take(palette.pick);
+                else return;
+                e.accepted = true;
+              }
+            }
+            Column {
+              x: 6; y: 44; width: parent.width - 12
+              Repeater {
+                model: palette.found.slice(0, 9)
+                Rectangle {
+                  required property var modelData
+                  required property int index
+                  width: parent.width; height: 30; radius: 8
+                  color: index === palette.pick ? Qt.alpha(Theme.accent, 0.2) : "transparent"
+                  Label { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.title }
+                  Small { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } text: modelData.hint }
+                  TapHandler { onTapped: palette.take(index) }
+                }
+              }
+            }
+          }
+        }
+
+        // --- what the last run gave ---
+        Rectangle {
+          id: runs
+          anchors { left: parent.left; right: parent.right; bottom: tellBox.top }
+          height: 34 + Math.max(1, Math.min(rows.count, 6)) * 21 + 6
+          color: Theme.mantle
+          Rectangle { width: parent.width; height: 1; color: Qt.alpha(Theme.text, 0.1) }
+          Row {
+            x: 14; y: 9; spacing: 10
+            Label { text: "Last run"; font.weight: Font.DemiBold }
+            Small {
+              anchors.baseline: parent.children[0].baseline
+              color: BodgeState.error || (win.cur && win.cur.last && !win.cur.last.ok) ? Theme.urgent : win.faint
+              text: BodgeState.busy ? "running..." : BodgeState.error ? BodgeState.error
+                    : !win.cur || !win.cur.last ? "It hasn't run since the desktop started"
+                    : win.when(win.cur.last.at) + ", " + (win.cur.last.ms / 1000).toFixed(1) + " s, " + (win.cur.last.ok ? "every step passed" : "stopped: " + win.cur.last.error)
+            }
+          }
+          Column {
+            y: 32; width: parent.width
+            Repeater {
+              id: rows
+              model: win.cur && win.cur.last ? win.cur.last.steps.filter(s => BodgeState.g.nodes[s.id]).slice(0, 6) : []
+              Rectangle {
+                required property var modelData
+                width: parent.width; height: 21
+                color: modelData.id === BodgeState.sel ? Qt.alpha(Theme.accent, 0.13) : "transparent"
+                Label { x: 14; width: 150; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: BodgeState.g.nodes[modelData.id].title || ""
+                        font.weight: modelData.id === BodgeState.sel ? Font.DemiBold : Font.Normal }
+                Small { x: 174; width: 100; anchors.verticalCenter: parent.verticalCenter; color: modelData.state === "failed" ? Theme.urgent : Theme.subtext
+                        text: modelData.state === "ok" ? modelData.size : modelData.state }
+                Small { x: 284; width: parent.width - 284 - 70; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                        text: (modelData.state === "failed" ? modelData.error : modelData.out !== undefined ? modelData.out : modelData.state === "ok" ? "not kept" : "").replace(/\s+/g, " ") }
+                Small { anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } text: modelData.ms !== undefined ? (modelData.ms / 1000).toFixed(1) + " s" : "" }
+                TapHandler { onTapped: BodgeState.sel = modelData.id }
+              }
+            }
+          }
+        }
+
+        // --- tell vibe ---
+        Rectangle {
+          id: tellBox
+          anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+          height: 42
+          color: Theme.base
+          Rectangle { width: parent.width; height: 1; color: Qt.alpha(Theme.text, 0.1) }
+          Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: "✦"; color: Theme.accent; font.pixelSize: Theme.fontSize + 1 }
+          TextInput {
+            id: tell
+            anchors { fill: parent; leftMargin: 36; rightMargin: 14 }
+            verticalAlignment: TextInput.AlignVCenter
+            color: Theme.text; selectionColor: Theme.accent
+            font { family: Theme.uiFont; pixelSize: Theme.fontSize + 1 }
+            Small { anchors.verticalCenter: parent.verticalCenter; visible: !parent.text; font.pixelSize: Theme.fontSize + 1
+                    text: win.cur ? "Tell vibe what to change, or what new bodge to make" : "Tell vibe what bodge to make: \"when I copy a link, add it to today's notes\"" }
+            Keys.onPressed: e => {
+              if (e.key === Qt.Key_Escape) { keys.forceActiveFocus(); e.accepted = true; }
+              else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && text.trim()) {
+                const about = win.cur ? `About the bodge "${win.cur.title}" (its name is ${BodgeState.name}; \`bin/vibe bodge\` lists them, plumb/pipe.py says how they are written): ` : "Make a bodge (plumb/pipe.py says how they are written): ";
+                AgentState.ask(about + text.trim());
+                text = ""; BodgeState.open = false; AgentState.open = true;
+                e.accepted = true;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
