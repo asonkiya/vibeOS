@@ -200,6 +200,7 @@ hl.layer_rule({ name = "vibeos-launcher", match = { namespace = "^vibeos-launche
 hl.bind(mod .. " + SPACE",  hl.dsp.exec_cmd(qs .. " ipc call launcher toggle"))
 hl.bind(mod .. " + W",      hl.dsp.exec_cmd(qs .. " ipc call wheel open _top"))
 hl.bind(mod .. " + A",      hl.dsp.exec_cmd(qs .. " ipc call vibe toggle"))
+hl.bind(mod .. " + E",      hl.dsp.exec_cmd(qs .. " ipc call launcher act"))   -- act on what is selected
 hl.bind(mod .. " + ALT + A", hl.dsp.exec_cmd(qs .. " ipc call vibe pick"))     -- point at something first
 hl.bind(mod .. " + N",      hl.dsp.exec_cmd(qs .. " ipc call notifications toggleCenter"))
 hl.bind(mod .. " + C",      hl.dsp.exec_cmd(qs .. " ipc call control toggle"))
@@ -386,6 +387,9 @@ end
 
 hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true })
 hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
+
+-- Keys for saved bodges (`vibe bodge NAME ... key=...` writes this file).
+pcall(dofile, (os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/vibeos/bodge-keys.lua")
 
 -- Vim keys for native apps (compositor/vim.lua). Guarded: a mistake there must
 -- not take the rest of this file with it.

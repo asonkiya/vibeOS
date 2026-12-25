@@ -154,11 +154,17 @@ async def serve():
         await asyncio.gather(server.serve_forever(), watch_private())
 
 async def send(msgs):
-    _, w = await asyncio.open_unix_connection(sock_path())
+    r, w = await asyncio.open_unix_connection(sock_path())
     for m in msgs:
         json.loads(m)  # fail loudly on bad input
         w.write(m.encode() + b"\n")
-    await w.drain(); w.close()
+    await w.drain()
+    # Read the replay before closing: closing with it unread resets the
+    # connection, and the bus can then lose what was just written.
+    try:
+        while await asyncio.wait_for(r.read(1 << 16), 0.15): pass
+    except asyncio.TimeoutError: pass
+    w.close()
 
 async def listen():
     r, _ = await asyncio.open_unix_connection(sock_path())

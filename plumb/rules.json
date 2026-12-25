@@ -1,0 +1,71 @@
+{
+  "_comment": [
+    "Plumbing: what a piece of text is, and what can be done with it. One table for",
+    "the whole desktop (Spotlight, the selection key, `vibe plumb`), after Plan 9's plumber.",
+    "kinds: tried in order, the first whose `match` (a Python regex over the whole trimmed",
+    "text; named groups become fields) and `when` (file | dir | commit: checked on disk)",
+    "hold. `set` adds fields from templates. verbs: per kind, in the order shown; the first",
+    "is what Return does. A verb has `run` (an argv, no shell), or `copy` (to the clipboard),",
+    "or `ipc` (a shell IPC call); `if` names a field that must be there. {field} is filled",
+    "in; {field:q} URL-quoted; {field:short} shortened for a label.",
+    "The owner's own rules and verbs: ~/.config/vibeos/plumb.json, same shape; its kinds are",
+    "tried first and its verbs come first (same id: replaces ours)."
+  ],
+  "kinds": [
+    { "kind": "url",    "match": "(?P<url>https?://[^\\s<>\"']+)" },
+    { "kind": "url",    "match": "(?i)(?P<host>(?:[a-z0-9-]+\\.)+(?:com|org|net|io|dev|app|ai|edu|gov|co|me|sh|in|uk|de|fr|jp|ca|au|us|tv|gg|xyz|sbi))(?P<rest>[/?#]\\S*)?", "set": { "url": "https://{host}{rest}" } },
+    { "kind": "email",  "match": "(?:mailto:)?(?P<email>[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+)" },
+    { "kind": "issue",  "match": "(?P<repo>[\\w.-]+/[\\w.-]+)#(?P<n>\\d+)", "set": { "url": "https://github.com/{repo}/issues/{n}" } },
+    { "kind": "file",   "match": "(?P<path>[^\\s:]+?)(?::(?P<line>\\d+))?(?::(?P<col>\\d+))?:?", "when": "file" },
+    { "kind": "folder", "match": "(?P<path>[^\\s:]+?)/?", "when": "dir" },
+    { "kind": "commit", "match": "(?P<sha>[0-9a-f]{7,40})", "when": "commit" },
+    { "kind": "color",  "match": "(?P<hex>#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8}))" },
+    { "kind": "word",   "match": "(?P<text>[A-Za-z][A-Za-z'-]{1,30})" },
+    { "kind": "text",   "match": "(?s)(?P<text>.+)" }
+  ],
+  "verbs": {
+    "url": [
+      { "id": "open",   "label": "Open {url:short}", "glyph": "", "run": ["xdg-open", "{url}"] },
+      { "id": "copy",   "label": "Copy link", "glyph": "", "copy": "{url}" },
+      { "id": "ask",    "label": "Ask vibe about this link", "glyph": "✦", "ipc": ["vibe", "quote", "{url}"] }
+    ],
+    "issue": [
+      { "id": "open",   "label": "Open {repo}#{n} on GitHub", "glyph": "", "run": ["xdg-open", "{url}"] },
+      { "id": "copy",   "label": "Copy link", "glyph": "", "copy": "{url}" }
+    ],
+    "email": [
+      { "id": "write",  "label": "Write to {email}", "glyph": "", "run": ["xdg-open", "mailto:{email}"] },
+      { "id": "copy",   "label": "Copy address", "glyph": "", "copy": "{email}" }
+    ],
+    "file": [
+      { "id": "edit",   "label": "Edit {name} at line {line}", "glyph": "", "if": "line", "run": ["xdg-terminal-exec", "nvim", "+{line}", "{path}"] },
+      { "id": "open",   "label": "Open {name}", "glyph": "", "run": ["xdg-open", "{path}"] },
+      { "id": "reveal", "label": "Show in Files", "glyph": "", "run": ["nautilus", "--select", "{path}"] },
+      { "id": "copy",   "label": "Copy path", "glyph": "", "copy": "{path}" }
+    ],
+    "folder": [
+      { "id": "open",   "label": "Open {name} in Files", "glyph": "", "run": ["xdg-open", "{path}"] },
+      { "id": "term",   "label": "Terminal here", "glyph": "", "run": ["xdg-terminal-exec", "--dir={path}"] },
+      { "id": "copy",   "label": "Copy path", "glyph": "", "copy": "{path}" }
+    ],
+    "commit": [
+      { "id": "show",   "label": "Show commit {sha:short}", "glyph": "", "run": ["xdg-terminal-exec", "git", "-C", "{repo}", "show", "{sha}"] },
+      { "id": "copy",   "label": "Copy hash", "glyph": "", "copy": "{sha}" }
+    ],
+    "color": [
+      { "id": "copy",   "label": "Copy {hex}", "glyph": "", "copy": "{hex}" },
+      { "id": "rgb",    "label": "Copy as {rgb}", "glyph": "", "copy": "{rgb}" }
+    ],
+    "word": [
+      { "id": "define", "label": "Define “{text}”", "glyph": "", "run": ["xdg-open", "https://www.merriam-webster.com/dictionary/{text:q}"] },
+      { "id": "search", "label": "Search the web for “{text}”", "glyph": "", "run": ["xdg-open", "https://www.google.com/search?q={text:q}"] },
+      { "id": "ask",    "label": "Ask vibe about it", "glyph": "✦", "ipc": ["vibe", "quote", "{text}"] },
+      { "id": "copy",   "label": "Copy", "glyph": "", "copy": "{text}" }
+    ],
+    "text": [
+      { "id": "search", "label": "Search the web for “{text:short}”", "glyph": "", "run": ["xdg-open", "https://www.google.com/search?q={text:q}"] },
+      { "id": "ask",    "label": "Ask vibe about it", "glyph": "✦", "ipc": ["vibe", "quote", "{text}"] },
+      { "id": "copy",   "label": "Copy", "glyph": "", "copy": "{text}" }
+    ]
+  }
+}

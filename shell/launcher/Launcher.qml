@@ -3,6 +3,7 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import QtQuick
 import qs
+import qs.plumb
 import "../lib/fuzzy.js" as Fuzzy
 
 // Search surface. Config.launcherMode places it:
@@ -24,12 +25,22 @@ LazyLoader {
     readonly property bool spotlight: Config.launcherMode === "spotlight"
     // Whatever was typed can also go to the vibe agent, as the last result.
     // A sum first (if it is one), then matches, then the web and the vibe agent.
+    // With a subject (the selection key): what can be done with it, narrowed
+    // by what is typed. Otherwise, if what is typed is itself a thing (a link,
+    // a path, a commit...), its verbs come first.
+    readonly property string subject: LauncherState.subject
+    Binding { target: Plumb; property: "text"; value: win.subject || field.text }
+    readonly property bool plumbed: !!Plumb.thing && Plumb.answered === (win.subject || field.text)
     readonly property var results: {
       const q = field.text;
+      if (subject) return !plumbed ? [] : q.trim() ? Fuzzy.rank(Plumb.items, q, 8) : Plumb.items.slice(0, 8);
       if (!q.trim()) return Fuzzy.rank(Providers.all, q, 8);
       const c = Providers.calc(q);
-      const found = Fuzzy.rank(Providers.all, q, c ? 4 : 5);
-      return [...(c ? [c] : []), ...found, ...FileSearch.results.slice(0, 7 - found.length), Providers.web(q), Providers.ask(q)];
+      const thing = plumbed && !["text", "word"].includes(Plumb.thing.kind) ? Plumb.items.slice(0, 3) : [];
+      const clips = Providers.clips(q);
+      const found = Fuzzy.rank(Providers.all, q, Math.max(2, (c ? 4 : 5) - thing.length));
+      if (thing.length) return [...thing, ...found, ...clips.slice(0, 1)];
+      return [...(c ? [c] : []), ...found, ...FileSearch.results.slice(0, Math.max(0, 7 - found.length - clips.length)), ...clips, Providers.web(q), Providers.ask(q)];
     }
     property int selected: 0
     onResultsChanged: selected = 0
@@ -84,19 +95,40 @@ LazyLoader {
             Text {
               anchors.verticalCenter: parent.verticalCenter
               visible: !parent.text
-              text: "Search apps, workspaces, actions"
+              text: win.subject ? "What to do with it" : "Search apps, windows, files, actions"
               color: Theme.subtext
               font: parent.font
             }
             Keys.onPressed: e => {
               const n = win.results.length;
               if (e.key === Qt.Key_Escape) LauncherState.hide();
+              else if (e.key === Qt.Key_Backspace && !text && win.subject) LauncherState.subject = "";
               else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) win.selected = (win.selected + 1) % Math.max(n, 1);
               else if (e.key === Qt.Key_Up || e.key === Qt.Key_Backtab) win.selected = (win.selected - 1 + n) % Math.max(n, 1);
               else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) win.run(win.selected);
               else return;
               e.accepted = true;
             }
+          }
+        }
+
+        // What the search is about, when it is about something.
+        Rectangle {
+          visible: !!win.subject
+          width: parent.width; height: 30; radius: Theme.radius - 2
+          color: Qt.alpha(Theme.accent, 0.14)
+          Text {
+            id: kind
+            x: 12; anchors.verticalCenter: parent.verticalCenter
+            text: win.plumbed ? Plumb.thing.kind : "…"
+            color: Theme.accent
+            font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2; weight: Font.Bold }
+          }
+          Text {
+            anchors { left: kind.right; leftMargin: 10; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            text: win.plumbed ? Plumb.thing.title : win.subject.trim().replace(/\s+/g, " ").slice(0, 80)
+            color: Theme.text; elide: Text.ElideRight
+            font { family: Theme.textFont; pixelSize: Theme.fontSize - 1 }
           }
         }
 

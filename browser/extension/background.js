@@ -174,6 +174,13 @@ function onMessage(msg) {
     setScript(surf, msg.js || "", !!msg.persist);
   } else if (msg.type === "private" && Array.isArray(msg.hosts)) {
     setPrivate(msg.hosts);
+  } else if (msg.type === "focus" && typeof msg.id === "string" && (msg.id.startsWith("tab-") || msg.id.startsWith("web:"))) {
+    // Make it the tab its window shows (`vibe focus`; the compositor brings the window forward).
+    tabFor(msg.id).then(async tabId => {
+      if (!tabId || await shut(tabId)) return;
+      const t = await chrome.tabs.update(tabId, { active: true });
+      if (t) chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+    }).catch(() => {});
   } else if (msg.type === "invoke" && typeof msg.id === "string" && (msg.id.startsWith("tab-") || msg.id.startsWith("web:"))) {
     onInvoke(msg);
   } else if (msg.type === "eval" && typeof msg.id === "string" && (msg.id.startsWith("tab-") || msg.id.startsWith("web:"))) {

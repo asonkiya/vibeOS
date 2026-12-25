@@ -5,6 +5,7 @@ import qs.compositor
 import qs.bus
 import qs.vibe
 import qs.system
+import qs.clipboard
 
 // Everything the launcher can find. An item is
 //   { title, subtitle, tag, run: function, icon? (an icon name, shown instead of the tag) }
@@ -58,5 +59,25 @@ Singleton {
              run: () => { AgentState.ask(text); AgentState.open = true; } };
   }
 
-  readonly property var all: [...page, ...commands, ...workspaces, ...apps]
+  // Everything open that is on the bus: tabs, web apps, Electron and native windows.
+  // Return brings it to the front (`vibe focus`).
+  readonly property var surfaces: Object.keys(Bus.surfaces).map(id => {
+    const s = Bus.surfaces[id], r = Bus.records[id] || {};
+    if (!s.surface || s.surface.startsWith("tmux:")) return null;
+    const where = s.surface.replace(/^\w+:(www\.)?/, "");
+    return { title: r.title || where, subtitle: where + (s.kind && s.kind !== "page" ? "  ·  " + Kinds.title(s.kind).toLowerCase() : ""),
+             tag: "open", glyph: s.surface.startsWith("web:") ? "\uf0ac" : "\uf2d0", boost: -1,
+             run: () => Quickshell.execDetached([Quickshell.shellDir + "/../bin/vibe", "focus", id]) };
+  }).filter(x => x)
+
+  // Clipboard history that matches what was typed (two letters or more): Return pastes it.
+  function clips(text) {
+    const q = text.trim().toLowerCase();
+    if (q.length < 2) return [];
+    return ClipboardState.items.filter(t => t.toLowerCase().includes(q)).slice(0, 2).map(t => ({
+      title: t.trim().replace(/\s+/g, " ").slice(0, 70), subtitle: "clipboard  ·  Return pastes it", tag: "clip", glyph: "\uf328",
+      run: () => ClipboardState.pick(t) }));
+  }
+
+  readonly property var all: [...page, ...commands, ...workspaces, ...surfaces, ...apps]
 }

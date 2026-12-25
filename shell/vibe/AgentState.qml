@@ -107,6 +107,12 @@ Singleton {
     function toggle(): void { root.toggle(); }
     function close(): void { root.open = false; }
     function pick(): void { PickState.start(); }
+    // Text the next request is about (plumbing's "Ask vibe about it", a bodge's `ask`).
+    function quote(text: string): void {
+      const t = text.trim().replace(/\s+/g, " ");
+      PickState.picked = { kind: "text", label: "“" + (t.length > 40 ? t.slice(0, 38) + "…" : t) + "”", text: text };
+      root.open = true;
+    }
     function pickState(): string { return JSON.stringify({ active: PickState.active, target: PickState.target, picked: PickState.picked }); }
     function pickAt(x: real, y: real): void { PickState.move(x, y); }
     function ask(prompt: string): void { root.ask(prompt); root.open = true; }

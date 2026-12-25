@@ -14,6 +14,7 @@ focused instance, else the first.
   vibe eval ID 'JS'             run JS there and print the value (pages: the userScripts
                                 world, add --main for the page's own; apps: the window)
   vibe windows                  the compositor's windows (class, title, workspace)
+  vibe focus ID                 bring a surface to the front: its tab, then its window
   vibe scene                    what is on screen now, as JSON: layers and windows, front
                                 first, with each window's bus surface (the HUD's pointer uses it)
   vibe shot [-s SCALE] [-g "X,Y WxH"] [PATH]
@@ -24,6 +25,17 @@ focused instance, else the first.
   vibe agent [show|back|close [ADDRESS]]
                                 the agent's desktop: its windows; go there; come back;
                                 close its windows (only ever those)
+  vibe plumb [--cwd DIR] [--do VERB] [TEXT]
+                                what TEXT (default: the selection) is and what can be done
+                                with it, as JSON (plumb/rules.json); --do runs one of the verbs
+  vibe selection                the text selected right now, in whatever app
+  vibe run 'PIPE' | NAME [INPUT]
+                                a bodge: stages joined with |, e.g.
+                                'do youtube.com transcript | save ~/notes/{date}.txt | notify Saved'
+                                (plumb/pipe.py lists the stages), or a saved one by name
+  vibe bodge [NAME 'PIPE' [title=.. on=KIND key='SUPER + F9']] | -d NAME
+                                saved bodges: list, save, delete. `on` makes it a verb for
+                                that kind of thing (url, file, text, any...), `key` binds it
   vibe private [add HOST]       the private list: sites and apps nothing here may read or
                                 drive (bus/private.py); `add` puts one on it
   vibe activity [HOURS]         what was in front, from the activity log (INTEROP-desk.md;
@@ -39,7 +51,8 @@ from datetime import datetime, timedelta, timezone
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "bus"))
-import private
+sys.path.insert(0, os.path.join(REPO, "plumb"))
+import private, plumb, pipe
 
 DESK = "agent"      # the agent's desktop: a named workspace (VibeDesk in compositor/hyprland.lua)
 
@@ -249,6 +262,87 @@ def scene():
     out({"scale": m["scale"], "screen": [round(m["width"] / m["scale"]), round(m["height"] / m["scale"])], "layers": layers, "windows": wins})
     return 0
 
+def focus(ref):
+    """A tab is made the active one by the browser (the bus's `focus`); the window is then found
+    by what it shows and focused by the compositor, on whatever desktop it is."""
+    ann, rec = asyncio.run(snapshot())
+    sid = resolve(ann, ref)
+    a = ann.get(sid)
+    if not a: print(f"no such surface: {ref}", file=sys.stderr); return 1
+    s, title = a.get("surface", ""), (rec.get(sid) or {}).get("title") or ""
+    if s.startswith("web:"):
+        asyncio.run(bus_send({"v": 0, "type": "focus", "id": sid}))
+        time.sleep(0.25)
+    for c in sorted(hypr("clients") or [], key=lambda c: c.get("focusHistoryID", 1 << 30)):
+        web = s.startswith("web:") and BROWSER.match(c["class"]) and c["title"].startswith(title or s[4:])
+        if web or (s.startswith("app:") and s[4:].lower() == c["class"].lower()):
+            dispatch('hl.dsp.focus({ window = "address:%s" })' % c["address"]); return 0
+    print("its window wasn't found", file=sys.stderr); return 1
+
+async def bus_send(msg):
+    # Take what the bus replays before hanging up: closing with it unread resets
+    # the connection, and the bus can lose the line just written.
+    r, w = await asyncio.open_unix_connection(sock_path())
+    w.write(json.dumps(msg).encode() + b"\n"); await w.drain()
+    try:
+        while await asyncio.wait_for(r.read(1 << 16), 0.15): pass
+    except asyncio.TimeoutError: pass
+    w.close()
+
+def bus_hands():
+    """What a bodge's `do` and `eval` stages use."""
+    return (lambda ref: resolve(asyncio.run(snapshot())[0], ref),
+            lambda msg, reply: asyncio.run(request(msg, reply, timeout=30)))
+
+def thing_value(t):
+    f = t["fields"]
+    return next((f[k] for k in ("url", "path", "email", "sha", "hex", "text") if f.get(k)), t["text"])
+
+def plumb_cmd(rest):
+    cwd, verb, words = None, None, []
+    it = iter(rest)
+    for x in it:
+        if x == "--": words += list(it)        # the rest is the text, whatever it looks like
+        elif x == "--cwd": cwd = next(it, None)
+        elif x == "--do": verb = next(it, None)
+        else: words.append(x)
+    t = plumb.classify(" ".join(words) if words else plumb.selection(), cwd)
+    if not t: print("null"); return 1
+    # Saved bodges that take this kind of thing are verbs for it too.
+    mine = [{"id": "bodge:" + n, "label": b.get("title") or n, "glyph": "\uf0d0"} for n, b in sorted(pipe.saved().items())
+            if b.get("on") in (t["kind"], "any") or (b.get("on") == "text" and t["kind"] == "word")]
+    if verb is None:
+        out({"thing": {k: t[k] for k in ("kind", "title", "fields")}, "verbs": plumb.verbs(t) + mine}); return 0
+    if verb.startswith("bodge:"): return run_pipe([verb[6:], thing_value(t)])
+    err = plumb.do(t, verb)
+    if err: print(err, file=sys.stderr)
+    return 1 if err else 0
+
+def run_pipe(rest):
+    try:
+        result = pipe.run(rest[0], " ".join(rest[1:]), bus_hands())
+    except pipe.Stop as e:
+        print(f"vibe run: {e}", file=sys.stderr)
+        if not sys.stderr.isatty(): subprocess.run(["notify-send", "Bodge stopped", str(e)[:300]], capture_output=True)
+        return 1
+    if result and sys.stdout.isatty() or not sys.stdout.isatty(): sys.stdout.write(result if result.endswith("\n") or not result else result + "\n")
+    return 0
+
+def bodge_cmd(rest):
+    if rest[:1] == ["-d"] and len(rest) == 2:
+        if not pipe.remove(rest[1]): print(f"no bodge named {rest[1]}", file=sys.stderr); return 1
+        return 0
+    if len(rest) >= 2:
+        opts = dict(w.split("=", 1) for w in rest[2:] if "=" in w)
+        if not re.fullmatch(r"[\w.-]+", rest[0]): print("a bodge's name is letters, digits, . _ -", file=sys.stderr); return 1
+        try: pipe.save(rest[0], rest[1], opts.get("title", ""), opts.get("on", ""), opts.get("key", ""))
+        except pipe.Stop as e: print(e, file=sys.stderr); return 1
+        return 0
+    for n, b in sorted(pipe.saved().items()):
+        extra = "  ".join(f"{k}={b[k]}" for k in ("on", "key") if b.get(k))
+        print(f"{n:<18} {b['pipe']}" + (f"    [{extra}]" if extra else ""))
+    return 0
+
 def desk_windows():
     return [c for c in hypr("clients") or [] if c["workspace"]["name"] == DESK]
 
@@ -344,6 +438,16 @@ def main():
         return open_on_desk(rest)
     if cmd == "agent":
         return agent(rest)
+    if cmd == "focus" and rest:
+        return focus(rest[0])
+    if cmd == "plumb":
+        return plumb_cmd(rest)
+    if cmd == "selection":
+        sys.stdout.write(plumb.selection()); return 0
+    if cmd == "run" and rest:
+        return run_pipe(rest)
+    if cmd == "bodge":
+        return bodge_cmd(rest)
     if cmd == "private":
         if rest[:1] == ["add"] and len(rest) == 2:
             e = private.add(rest[1])

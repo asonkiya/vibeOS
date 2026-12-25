@@ -51,6 +51,11 @@ are surfaces too (apps/vibeos-native): `bin/vibe do <app id> tree` lists their c
 never try to (no Enter key, no send button): the owner sends. tmux sessions too
 (apps/vibeos-tmux, the session name as ID): `read`, `run command=... wait=3`, `keys keys=C-c`, `panes`. `bin/vibe activity [hours]` shows
 what the owner had in front of them (personal data: use it only when they ask about it).
+Plumbing: what the desktop can do with a piece of text (a link, a path, a commit, plain words) is one
+table, plumb/rules.json (kinds, then verbs per kind); Spotlight and the selection key (Super+E) both
+read it, so a new kind of thing or a new verb is an entry there, not code. `bin/vibe plumb TEXT` shows
+what something is. Joining apps together: `bin/vibe run 'stage | stage'` (plumb/pipe.py lists the
+stages), saved with `bin/vibe bodge NAME 'PIPE' title=... on=KIND key=...`.
 Finish with one or two plain sentences saying what changed."""
 
 
@@ -116,8 +121,9 @@ def run_claude(prompt):
            "--append-system-prompt", SYSTEM]
     if os.path.exists(SESSION):
         cmd += ["--resume", open(SESSION).read().strip()]
+    # VIBEOS_AGENT: `vibe run` refuses its sh: stages to the agent (plumb/pipe.py).
     p = subprocess.Popen(cmd, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True)
+                         stderr=subprocess.PIPE, text=True, env=dict(os.environ, VIBEOS_AGENT="1"))
     p.stdin.write(prompt); p.stdin.close()
     files, text, ok, said = [], "", False, ""
     shell_edits = set()     # tool_use ids of edits to shell/, reloaded once they land
@@ -173,6 +179,9 @@ def pointed(path):
     """What the owner pointed at, as (a few words for the feed, a paragraph for Claude)."""
     try: p = json.load(open(path))
     except (OSError, ValueError): return "", ""
+    if p.get("kind") == "text":
+        return p.get("label", ""), ("The owner selected this text before asking, and the request is about it ('this', 'it' mean it):\n"
+                                    + str(p.get("text", ""))[:8000])
     rect = "%d,%d %dx%d" % tuple(round(p.get(k, 0)) for k in "xywh")
     lines = ["The owner pointed at something on screen before asking, and the request is about it ('this', 'it', 'here' mean it).",
              f"What: {p.get('label', '')}. On screen at {rect} (logical pixels).",
