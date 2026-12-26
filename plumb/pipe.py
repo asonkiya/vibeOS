@@ -731,12 +731,13 @@ def copy_mark(t): return hashlib.sha256(t.rstrip("\n").encode()).hexdigest()[:16
 
 def mark_copy(data):
     """Our own copy (a `copy` or `paste` stage, a snippet's paste), whoever started the run: it
-    starts no `copy` bodge, which is for what the owner copies by hand. Marks last 10 s."""
+    starts no `copy` bodge, which is for what the owner copies by hand. Marks last 10 s.
+    plumb/mark-copy.sh writes the same lines without Python (the clipboard history's paste)."""
     p, now = os.path.join(run_dir(), "bodge-copies"), time.time()
     try:
         os.makedirs(run_dir(), exist_ok=True)
         old = [l for l in (open(p).read().splitlines() if os.path.exists(p) else []) if now - float(l.split()[0]) < 10]
-        with open(p, "w") as f: f.write("\n".join(old + [f"{now:.1f} {copy_mark(data)}"]) + "\n")
+        with open(p, "w") as f: f.write("\n".join(old + [f"{int(now)} {copy_mark(data)}"]) + "\n")
     except (OSError, ValueError, IndexError): pass
 
 def copied_by_bodge(text, within=10):

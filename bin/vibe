@@ -20,6 +20,8 @@ focused instance, else the first.
   vibe shot [-s SCALE] [-g "X,Y WxH"] [PATH]
                                 a screenshot (grim's options; default /tmp/vibe.png) with
                                 private windows blacked out: use this, never grim itself
+  vibe copied                   mark stdin as copied by our own code (a `copy` bodge ignores it
+                                for 10 s): run it before the wl-copy (the clipboard history uses plumb/mark-copy.sh, the same mark without Python)
   vibe open CMD...              start an app on the agent's own desktop, without taking
                                 focus; prints its window's address
   vibe agent [show|back|close [ADDRESS]]
@@ -972,6 +974,8 @@ def main():
         return quicklink_cmd(rest)
     if cmd == "later":
         return later_cmd(rest)
+    if cmd == "copied":                    # mark stdin as copied by our code (no `copy` bodge starts), before wl-copy
+        pipe.mark_copy(sys.stdin.read()); return 0
     if cmd == "selection":
         sys.stdout.write(plumb.selection()); return 0
     if cmd == "run" and rest:

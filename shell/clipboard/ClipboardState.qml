@@ -30,7 +30,8 @@ Singleton {
     const target = ToplevelManager.activeToplevel;
     // Terminals paste with Ctrl+Shift+V; everything else with Ctrl+V.
     const term = target && /foot|kitty|alacritty|ghostty|wezterm|terminal/i.test(target.appId);
-    Quickshell.execDetached(["sh", "-c", `printf %s "$1" | wl-copy && sleep 0.15 && wtype -M ctrl ${term ? "-M shift " : ""}-k v -m ctrl${term ? " -m shift" : ""}`, "_", text]);
+    // Marked first (no `copy` bodge starts on it), by a shell script: Python's start-up would slow the paste.
+    Quickshell.execDetached(["sh", "-c", `sh "$2" "$1"; printf %s "$1" | wl-copy && sleep 0.15 && wtype -M ctrl ${term ? "-M shift " : ""}-k v -m ctrl${term ? " -m shift" : ""}`, "_", text, Quickshell.shellDir + "/../plumb/mark-copy.sh"]);
   }
 
   // Each change arrives as one line, its own newlines sent as \x1f.

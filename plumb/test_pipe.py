@@ -221,6 +221,18 @@ ok("#15 what our code copied is marked, triggered or not", (pipe.copied_by_bodge
 mk = os.path.join(pipe.run_dir(), "bodge-copies"); open(mk, "w").write("".join(f"{time.time() - 20:.1f} {l.split()[1]}\n" for l in open(mk).read().splitlines()))     # every mark 20 s old
 ok("r2#7 ... for a few seconds only", pipe.copied_by_bodge("ping"), False)
 
+# `vibe copied` (the clipboard history's re-copy) marks stdin the same way.
+r = _real_run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "vibe"), "copied"], input="old clip\n", text=True, capture_output=True, env=dict(os.environ, XDG_RUNTIME_DIR=os.environ.get("XDG_RUNTIME_DIR", "")))
+ok("vibe copied marks what the clipboard history re-copies", (r.returncode, pipe.copied_by_bodge("old clip")), (0, True))
+# ... and plumb/mark-copy.sh, its Python-free twin, writes what copied_by_bodge reads: same mark,
+# trailing newlines aside, other marks kept, stale ones (and a bad line) dropped.
+mk = os.path.join(pipe.run_dir(), "bodge-copies"); open(mk, "a").write(f"{time.time() - 20:.1f} stale\nbad line\n")
+sh = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mark-copy.sh")
+r = _real_run(["sh", sh, "café\n  two lines\n\n"], capture_output=True, text=True)
+ok("mark-copy.sh marks like mark_copy", (r.returncode, r.stderr, pipe.copied_by_bodge("café\n  two lines"), pipe.copied_by_bodge("café\n  two lines\n"), pipe.copied_by_bodge("old clip"), pipe.copied_by_bodge("café")),
+   (0, "", True, True, True, False))
+ok("... and drops what is 10 s old", [l.split()[1] for l in open(mk).read().splitlines()], [pipe.copy_mark("old clip"), pipe.copy_mark("café\n  two lines")])
+
 # r2 #1: a bodge the agent runs can't write (or read) what the kept checks rest on.
 agent_env(True)
 link = os.path.join(tempfile.mkdtemp(), "l"); os.symlink(os.path.dirname(pipe.kept_path()), link)

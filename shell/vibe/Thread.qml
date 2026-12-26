@@ -6,7 +6,10 @@ import qs.bodge
 // what each run committed. Newest at the bottom, kept scrolled there.
 ListView {
   id: list
-  model: rows
+  // A ListModel kept in step with `rows` by key, never replaced: a new array as
+  // the model resets the view (every delegate rebuilt, the origin moved), which
+  // threw the scroll position away on each feed line and fold.
+  model: ListModel { id: rowModel }
   // The feed as rows: what the agent did on the desktop (`act`, its outcome from
   // `act-end`) is a quiet record; past three in one request the rest fold into
   // one line until it is clicked.
@@ -16,29 +19,52 @@ ListView {
     let lastAsk = null;
     for (const e of f) { if (e.t === "act-end") ends[e.id] = e; else if (e.t === "ask") lastAsk = e.at; }
     let ask = null, n = 0, more = null;
-    for (const e of f) {
+    for (const [i, e] of f.entries()) {
       if (e.t === "act-end") continue;
       if (e.t === "ask") { ask = e.at; n = 0; more = null; }
-      if (e.t !== "act") { out.push(e); continue; }
+      if (e.t !== "act") { out.push({ k: `${e.t}:${e.at === undefined ? i : e.at}`, e: e }); continue; }
       n++;
-      if (n <= 3 || list.opened[ask]) out.push(Object.assign({}, e, { end: ends[e.id] || null, current: ask === lastAsk }));
+      if (n <= 3 || list.opened[ask]) out.push({ k: `act:${e.id}:${e.at}`, e: Object.assign({}, e, { end: ends[e.id] || null, current: ask === lastAsk }) });
       else {
-        if (!more) { more = { t: "acts-more", ask: ask, n: 0, failed: 0 }; out.push(more); }
+        if (!more) { more = { t: "acts-more", ask: ask, n: 0, failed: 0 }; out.push({ k: `more:${ask}`, e: more }); }
         more.n++;
         if (ends[e.id] && !ends[e.id].ok) more.failed++;    // a failure folded away is still said
       }
     }
     return out;
   }
+  // Brings the model to `rows`: the same keys before and after the change stay
+  // (updated only if their content differs), the stretch between is replaced.
+  // A new line is an insert at the end, an opened fold one row out and its acts in.
+  property var keys: []
+  function sync(): void {
+    const nk = rows.map(r => r.k), nj = rows.map(r => JSON.stringify(r.e)), ok = keys;
+    let p = 0, s = 0;
+    while (p < ok.length && p < nk.length && ok[p] === nk[p]) p++;
+    while (s < ok.length - p && s < nk.length - p && ok[ok.length - 1 - s] === nk[nk.length - 1 - s]) s++;
+    for (let i = 0; i < p; i++) if (rowModel.get(i).j !== nj[i]) rowModel.setProperty(i, "j", nj[i]);
+    for (let i = 0; i < s; i++) {
+      const a = ok.length - 1 - i, b = nk.length - 1 - i;
+      if (rowModel.get(a).j !== nj[b]) rowModel.setProperty(a, "j", nj[b]);
+    }
+    if (ok.length - p - s > 0) rowModel.remove(p, ok.length - p - s);
+    const mid = nj.slice(p, nk.length - s).map(j => ({ j: j }));
+    if (p === rowModel.count) rowModel.append(mid); else mid.forEach((m, i) => rowModel.insert(p + i, m));
+    keys = nk;
+  }
+  onRowsChanged: sync()
   spacing: 6
   boundsBehavior: Flickable.StopAtBounds
-  onCountChanged: Qt.callLater(toEnd)
-  onContentHeightChanged: Qt.callLater(toEnd)   // a card that grew after it was added
-  // Opening a fold grows the list where it was clicked: stay there, not at the end.
-  property bool hold: false
-  function toEnd(): void { if (!hold) positionViewAtEnd(); }
-  Timer { id: unhold; interval: 400; onTriggered: list.hold = false }
-  Component.onCompleted: positionViewAtEnd()
+  // The chat rule: at the end, what is added (a new row, a card that grew, the
+  // dots) keeps the view at the end; scrolled up, nothing moves it. Only the
+  // owner's scrolling changes which (`auto` marks our own positioning).
+  property bool follow: true
+  property bool auto: false
+  function atEnd(): bool { return contentY - originY + height >= contentHeight - 2; }
+  function toEnd(): void { if (!follow) return; auto = true; positionViewAtEnd(); auto = false; }
+  onContentYChanged: if (!auto) follow = atEnd()
+  onContentHeightChanged: if (follow) Qt.callLater(toEnd)
+  Component.onCompleted: { sync(); toEnd(); }
 
   // Empty thread: say what this is for, and offer a few requests to try.
   Column {
@@ -81,10 +107,10 @@ ListView {
   }
 
   delegate: Loader {
-    required property var modelData
+    required property string j
+    readonly property var e: JSON.parse(j)
     width: ListView.view.width
-    sourceComponent: ({ ask: askRow, tool: toolRow, act: actRow, "acts-more": moreRow, say: sayRow, done: doneRow, error: errorRow, undo: undoRow, bodge: bodgeRow })[modelData.t] || null
-    property var e: modelData
+    sourceComponent: ({ ask: askRow, tool: toolRow, act: actRow, "acts-more": moreRow, say: sayRow, done: doneRow, error: errorRow, undo: undoRow, bodge: bodgeRow })[e.t] || null
   }
 
   footer: Item {
@@ -183,7 +209,9 @@ ListView {
       text: "+ " + e.n + " more on the desktop" + (e.failed ? `, <font color="${Theme.urgent}">${e.failed} failed</font>` : "")
       color: mh.hovered ? Theme.accent : Theme.subtext
       HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
-      TapHandler { onTapped: { list.hold = true; unhold.restart(); list.opened = Object.assign({}, list.opened, { [e.ask]: true }); } }
+      // Its acts go in where it was and the rows below move down: the view stays
+      // put, even at the end (opening is not something new arriving).
+      TapHandler { onTapped: { if (list.contentHeight > list.height) list.follow = false; list.opened = Object.assign({}, list.opened, { [e.ask]: true }); } }
     }
   }
   Component {
