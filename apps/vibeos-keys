@@ -20,9 +20,15 @@ editing keys and the letters of a few shortcuts, never Return, never Delete:
 that is all the vim layer may do. A recorded macro replays the owner's own
 keys, whatever they were, as "#<evdev code>" (plumb/pipe.py's `keys` stage,
 which the vibe agent may not run, and which won't press Return in a chat app).
+A macro's mouse comes the same way, so that keys and clicks keep their order:
+
+    P <button> <x> <y>        a click at a spot on the screen (272 left, 273 right, 274 middle)
+    D <x1> <y1> <x2> <y2>     the left button down at one spot, up at another
+
+through a pointer of the same kind (wlr-virtual-pointer), if the compositor has one.
 One instance (flock); started by compositor/restart-shell.sh.
 """
-import array, ctypes, fcntl, os, select, socket, struct, subprocess, sys, time
+import array, ctypes, fcntl, json, os, select, socket, struct, subprocess, sys, time
 
 # evdev key codes (linux/input-event-codes.h)
 KEYS = {"Left": 105, "Right": 106, "Up": 103, "Down": 108, "Home": 102, "End": 107, "Prior": 104, "Next": 109,
@@ -69,7 +75,37 @@ class Keyboard:
         self.s.sendmsg([msg(self.kb, 0, struct.pack("<II", 1, len(keymap)))],                # keymap(xkb_v1, fd, size)
                        [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [fd]))])
         os.close(fd)
+        self.ptr = None
+        if "zwlr_virtual_pointer_manager_v1" in found:
+            pmgr, self.ptr = 7, 8
+            self.s.sendall(msg(2, 0, struct.pack("<I", found["zwlr_virtual_pointer_manager_v1"]) + wstr("zwlr_virtual_pointer_manager_v1") + struct.pack("<II", 1, pmgr)))
+            self.s.sendall(msg(pmgr, 0, struct.pack("<II", 0, self.ptr)))                     # create_virtual_pointer(no seat)
         self.sync()
+
+    def move(self, x, y):
+        mons = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True).stdout or "[]")
+        if not mons: return False
+        w = max(m["x"] + round(m["width"] / m["scale"]) for m in mons); h = max(m["y"] + round(m["height"] / m["scale"]) for m in mons)
+        now = int(time.monotonic() * 1000) & 0xFFFFFFFF
+        self.s.sendall(msg(self.ptr, 1, struct.pack("<IIIII", now, max(0, min(int(x), w - 1)), max(0, min(int(y), h - 1)), w, h)) + msg(self.ptr, 4))   # motion_absolute, frame
+        time.sleep(0.03)
+        return True
+
+    def button(self, code, down):
+        self.s.sendall(msg(self.ptr, 2, struct.pack("<III", int(time.monotonic() * 1000) & 0xFFFFFFFF, code, down)) + msg(self.ptr, 4))
+        time.sleep(0.03)
+
+    def click(self, code, x, y):
+        if not self.ptr or code not in (272, 273, 274) or not self.move(x, y): return
+        self.button(code, 1); self.button(code, 0)
+        time.sleep(0.12)                     # what it opened (a menu, a field) is there for the next key
+
+    def drag(self, x1, y1, x2, y2):
+        if not self.ptr or not self.move(x1, y1): return
+        self.button(272, 1)
+        for i in range(1, 11): self.move(x1 + (x2 - x1) * i / 10, y1 + (y2 - y1) * i / 10)
+        self.button(272, 0)
+        time.sleep(0.12)
 
     def events(self):
         d = self.s.recv(65536)
@@ -134,6 +170,9 @@ def main():
             *lines, pending = pending.split(b"\n")
             for line in lines:
                 parts = line.decode("ascii", "replace").split()
+                if parts[:1] in (["P"], ["D"]) and len(parts) == (4 if parts[0] == "P" else 5) and all(p.isdigit() for p in parts[1:]):
+                    (kb.click if parts[0] == "P" else kb.drag)(*map(int, parts[1:]))
+                    continue
                 if len(parts) != 2: continue
                 raw = parts[1][1:] if parts[1].startswith("#") else ""
                 if not (parts[1] in KEYS or (raw.isdigit() and 0 < int(raw) < 249)): continue

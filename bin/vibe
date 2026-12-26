@@ -38,7 +38,11 @@ focused instance, else the first.
                                 that kind of thing (url, file, text, any...), `key` binds it
   vibe bodge NAME --json '{"nodes": {"a": {"stage": "..", "x": 40, "y": 60}}, "wires": [["a", "b"]], "title": ..}'
                                 a bodge that branches or joins (plumb/pipe.py); --keep NAME: the owner's yes
-  vibe macro start|stop|cancel  record keys and window changes into a bodge (Super+Shift+M)
+  vibe macro start|stop|cancel  record keys, clicks and window changes into a bodge (Super+Shift+M)
+  vibe event NAME [TEXT]        say that something happened: bodges whose `when` is
+                                `event NAME` run, with TEXT as their input
+  vibe triggers                 the daemon that runs bodges by themselves (their `when`:
+                                a time, a file appearing, an app opening, a copy, an event)
   vibe private [add HOST]       the private list: sites and apps nothing here may read or
                                 drive (bus/private.py); `add` puts one on it
   vibe activity [HOURS]         what was in front, from the activity log (INTEROP-desk.md;
@@ -237,6 +241,9 @@ def shot(rest):
     return 0
 
 def scene():
+    out(scene_data()); return 0
+
+def scene_data():
     """What the pointer could be over: shell layers and the visible windows, front first."""
     clients, mons = hypr("clients") or [], hypr("monitors") or []
     try: ann, rec = asyncio.run(snapshot())
@@ -262,8 +269,7 @@ def scene():
             layers += [{"ns": l["namespace"], "level": int(lvl), "x": l["x"], "y": l["y"], "w": l["w"], "h": l["h"]} for l in ls]
     layers.sort(key=lambda l: -l["level"])
     m = mons[0] if mons else {"scale": 1, "width": 0, "height": 0}
-    out({"scale": m["scale"], "screen": [round(m["width"] / m["scale"]), round(m["height"] / m["scale"])], "layers": layers, "windows": wins})
-    return 0
+    return {"scale": m["scale"], "screen": [round(m["width"] / m["scale"]), round(m["height"] / m["scale"])], "layers": layers, "windows": wins}
 
 def focus(ref):
     """A tab is made the active one by the browser (the bus's `focus`); the window is then found
@@ -298,12 +304,19 @@ def bus_hands():
         ann, _ = asyncio.run(snapshot())
         return (ann.get(resolve(ann, ref)) or {}).get("kind", "")
     def front():
+        """What is in front: the focused surface's kind and name, and the window's app."""
         r = subprocess.run(["qs", "-p", os.path.join(REPO, "shell"), "ipc", "call", "bus", "focused"], capture_output=True, text=True)
-        try: return (json.loads(r.stdout or "null") or {}).get("kind", "")
-        except ValueError: return ""
+        try: f = json.loads(r.stdout or "null") or {}
+        except ValueError: f = {}
+        return {"kind": f.get("kind", ""), "surface": f.get("surface", ""), "app": (hypr("activewindow") or {}).get("class", "")}
+    def under(x, y):
+        """The kind of surface shown by the window at a spot on the screen."""
+        for w in scene_data()["windows"]:
+            if w["x"] <= x <= w["x"] + w["w"] and w["y"] <= y <= w["y"] + w["h"]: return (w["surface"] or {}).get("kind") or ""
+        return ""
     return types.SimpleNamespace(resolve=lambda ref: resolve(asyncio.run(snapshot())[0], ref),
                                  request=lambda msg, reply: asyncio.run(request(msg, reply, timeout=30)),
-                                 kind=kind, front=front, focus=focus)
+                                 kind=kind, front=front, under=under, focus=focus)
 
 def thing_value(t):
     f = t["fields"]
@@ -364,7 +377,7 @@ def bodge_cmd(rest):
     except (pipe.Stop, ValueError) as e: print(f"vibe bodge: {e}", file=sys.stderr); return 1
     k = pipe.kept_list()
     for n, b in sorted(pipe.saved().items()):
-        extra = "  ".join(f"{k_}={b[k_]}" for k_ in ("on", "key") if b.get(k_)) + ("" if k.get(n) == pipe.digest(b) else "  not kept")
+        extra = "  ".join(f"{k_}={b[k_]}" for k_ in ("on", "key", "when") if b.get(k_)) + ("" if k.get(n) == pipe.digest(b) else "  not kept")
         line = pipe.as_pipe(pipe.graph(b)) or f"(a graph of {len(b.get('nodes', {}))} steps)"
         print(f"{n:<18} {line}" + (f"    [{extra.strip()}]" if extra.strip() else ""))
     return 0
@@ -384,7 +397,9 @@ def macro_cmd(rest):
         try: text = open(rec).read(); os.remove(rec)
         except OSError: text = ""
         if sub == "cancel": return 0
+        if "--clicked" in rest: text = re.sub(r"(^|\n)c\t[^\n]*(\nf\t[^\n]*)*\n?$", r"\1", text)      # the click on Stop itself
         stages = pipe.from_recording(text)
+        while stages and stages[-1].startswith("focus "): stages.pop()          # where you ended up is not a step
         if stages and stages[0].startswith("focus "): stages = stages[1:]       # it starts where you are
         if not stages: print("nothing was recorded", file=sys.stderr); return 1
         name = "macro-" + time.strftime("%m%d-%H%M%S")
@@ -392,6 +407,26 @@ def macro_cmd(rest):
         print(name)
         return 0
     print("vibe macro start|stop|cancel", file=sys.stderr); return 1
+
+def events_path():
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "vibeos", "events")
+
+def triggers_cmd():
+    """The daemon behind a bodge's `when` (plumb/triggers.py); compositor/restart-shell.sh starts it."""
+    import fcntl, triggers
+    lock = open(os.path.join(os.path.dirname(events_path()), "triggers.lock"), "w")
+    for attempt in range(20):                # the one before us may still be on its way out
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+        except OSError:
+            if attempt == 19: return 0
+            time.sleep(0.1)
+    def front_private():
+        global _snap
+        _snap = None
+        w = hypr("activewindow") or {}
+        return bool(w) and bool(private_windows([w]))
+    triggers.serve(os.path.abspath(__file__), events_path(), front_private)
+    return 0
 
 def desk_windows():
     return [c for c in hypr("clients") or [] if c["workspace"]["name"] == DESK]
@@ -498,6 +533,11 @@ def main():
         return run_pipe(rest)
     if cmd == "bodge":
         return bodge_cmd(rest)
+    if cmd == "event" and rest:
+        with open(events_path(), "a") as f: f.write(json.dumps({"name": rest[0], "text": " ".join(rest[1:])}) + "\n")
+        return 0
+    if cmd == "triggers":
+        return triggers_cmd()
     if cmd == "macro":
         return macro_cmd(rest)
     if cmd == "private":

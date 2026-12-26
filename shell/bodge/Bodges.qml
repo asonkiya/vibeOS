@@ -47,11 +47,25 @@ LazyLoader {
     // Where a step (or "@", the trigger) is drawn.
     function at(id: string): point {
       if (id === "@") {
-        const ys = sources.map(i => BodgeState.g.nodes[i].y);
-        return Qt.point(24, (ys.length ? Math.min(...ys) : 0) + off.y);
+        const ys = sources.map(i => BodgeState.g.nodes[i].y), xs = ids.map(i => BodgeState.g.nodes[i].x);
+        return Qt.point((xs.length ? Math.min(...xs) : 0) - 190 + off.x, (ys.length ? Math.min(...ys) : 0) + off.y);
       }
       const n = BodgeState.g.nodes[id];
       return n ? Qt.point(n.x + off.x, n.y + off.y) : Qt.point(0, 0);
+    }
+    // A graph can be bigger than the canvas: the step chosen is brought into view
+    // (and the background drags, and the wheel scrolls).
+    function reveal(id: string): void {
+      if (!id || (id !== "@" && !BodgeState.g.nodes[id])) return;
+      const p = at(id), w = canvasBox.width, h = canvasBox.height;
+      const dx = p.x + nw > w - 24 ? w - 24 - nw - p.x : p.x < 24 ? 24 - p.x : 0;
+      const dy = p.y + nh > h - 84 ? h - 84 - nh - p.y : p.y < 60 ? 60 - p.y : 0;
+      if (dx || dy) off = Qt.point(off.x + dx, off.y + dy);
+    }
+    Connections {
+      target: BodgeState
+      function onSelChanged() { win.reveal(BodgeState.sel); }
+      function onWireToChanged() { win.reveal(BodgeState.wireTo); }
     }
     // The nearest step in a direction, as vim's h j k l would have it.
     function go(dx: int, dy: int): void {
@@ -66,10 +80,13 @@ LazyLoader {
       if (best) { if (BodgeState.mode === "wire") BodgeState.wireTo = best; else BodgeState.sel = best; }
     }
     function edit(): void { if (BodgeState.sel === "@") titleField.grab(true); else stageField.grab(false); }
-    function triggerText(b): string {
-      if (!b) return "";
-      const t = [b.key ? b.key.split(/\s*\+\s*/).map(w => w.length > 1 ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w).join(" ") : "", b.on ? "on " + (b.on === "any" ? "anything" : "a " + b.on) : ""].filter(x => x);
-      return t.length ? t.join(", ") : "by name";
+    function triggerText(b): string { return BodgeState.triggerText(b); }
+    // Where a wire arrives: the middle of the step's left side, or, when the step
+    // has named inputs, a place of its own down that side.
+    function arrives(w): point {
+      const p = at(w[1]), ins = BodgeState.g.wires.filter(x => x[1] === w[1]);
+      if (ins.length < 2 || !ins.some(x => x[2])) return Qt.point(p.x, p.y + nh / 2);
+      return Qt.point(p.x, p.y + nh * (ins.findIndex(x => x[0] === w[0]) + 1) / (ins.length + 1));
     }
     function when(at: int): string {
       const d = new Date(at * 1000);
@@ -164,6 +181,7 @@ LazyLoader {
           else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || k === "i") win.edit();
           else if (k === "a" && S.name) { BodgeState.mode = "add"; }
           else if (k === "w" && win.node) { BodgeState.wireTo = ""; BodgeState.mode = "wire"; }
+          else if (k === "m" && win.node && ins.count) ins.itemAt(0).grab();
           else if ((k === "d" || k === "x") && win.node) S.removeNode(S.sel);
           else if (k === "r" && S.name) S.run(S.name);
           else if (k === "u") S.undoLast();
@@ -241,6 +259,8 @@ LazyLoader {
           Field { label: "Key"; hint: "SUPER + F6"; value: win.cur ? win.cur.key : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("key", t) }
           Field { label: "Offer it for"; hint: "url, file, text, any..."; value: win.cur ? win.cur.on : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("on", t) }
           Small { width: parent.width; wrapMode: Text.Wrap; text: "Offered for a kind of thing, it shows among that thing's actions (Super E, Spotlight) and starts with it as its input." }
+          Field { label: "By itself"; hint: "every 30m, at 9:00 weekdays..."; value: win.cur ? win.cur.when : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("when", t) }
+          Small { width: parent.width; wrapMode: Text.Wrap; text: "Also: file ~/Downloads/*.pdf (one appears), app obsidian (it opens), copy (something new is copied), verb later (after Save for later). An Only if step narrows it." }
           Column { width: parent.width; spacing: 4
             Head { text: "As text" }
             Small { width: parent.width; wrapMode: Text.Wrap; font.family: win.cur && win.cur.pipe ? Theme.font : Theme.uiFont
@@ -260,11 +280,43 @@ LazyLoader {
             Head { text: "Comes in from" }
             Small { visible: !BodgeState.g.wires.some(w => w[1] === BodgeState.sel); text: "What the bodge starts with" }
             Repeater {
+              id: ins
               model: BodgeState.g.wires.filter(w => w[1] === BodgeState.sel)
-              Row { required property var modelData; spacing: 8
-                Label { text: (BodgeState.g.nodes[modelData[0]] || {}).title || "" }
-                Small { text: "remove"; color: Theme.link; TapHandler { onTapped: BodgeState.wire(modelData[0], modelData[1]) } } }
-            } }
+              Row {
+                required property var modelData
+                required property int index
+                function grab(): void { nm.forceActiveFocus(); nm.selectAll(); }
+                spacing: 6
+                Label { anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 84); elide: Text.ElideRight; text: (BodgeState.g.nodes[modelData[0]] || {}).title || "" }
+                Small { anchors.verticalCenter: parent.verticalCenter; text: "as" }
+                Rectangle {
+                  width: 82; height: 22; radius: 6
+                  color: Theme.crust; border { width: 1; color: nm.activeFocus ? Theme.accent : Qt.alpha(Theme.text, 0.14) }
+                  TextInput {
+                    id: nm
+                    anchors { fill: parent; leftMargin: 7; rightMargin: 7 }
+                    verticalAlignment: TextInput.AlignVCenter; clip: true
+                    text: modelData[2] || ""
+                    color: Theme.text; selectionColor: Theme.accent
+                    font { family: Theme.font; pixelSize: Theme.fontSize - 1 }
+                    Small { anchors.verticalCenter: parent.verticalCenter; visible: !parent.text && !parent.activeFocus; text: "the input" }
+                    Keys.onPressed: e => {
+                      const next = e.key === Qt.Key_Tab ? ins.itemAt(index + 1) : null;
+                      if (e.key === Qt.Key_Escape) { text = modelData[2] || ""; keys.forceActiveFocus(); }
+                      else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) {
+                        BodgeState.nameWire(modelData[0], modelData[1], text);
+                        if (next) next.grab(); else keys.forceActiveFocus();
+                      }
+                      else return;
+                      e.accepted = true;
+                    }
+                  }
+                }
+                Small { anchors.verticalCenter: parent.verticalCenter; text: "remove"; color: Theme.link; TapHandler { onTapped: BodgeState.wire(modelData[0], modelData[1]) } }
+              }
+            }
+            Small { visible: ins.count > 0; width: parent.width; wrapMode: Text.Wrap
+                    text: "Give one a name (m) and the step has it as {name}, apart from its input." } }
           Column { width: parent.width; spacing: 4
             Head { text: "Goes out to" }
             Small { visible: !BodgeState.g.wires.some(w => w[0] === BodgeState.sel); text: "Nothing: an end of the bodge" }
@@ -282,6 +334,7 @@ LazyLoader {
             Small { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 9; elide: Text.ElideRight
                     color: parent.st && parent.st.state === "failed" ? Theme.urgent : Theme.text
                     text: !parent.st ? "" : parent.st.state === "failed" ? parent.st.error : parent.st.state === "skipped" ? "Not reached"
+                          : parent.st.state === "unmet" ? "It didn't apply, so what follows was left out"
                           : (parent.st.out !== undefined ? parent.st.out : "From a chat app: not kept (" + parent.st.size + ")") } }
         }
       }
@@ -314,13 +367,24 @@ LazyLoader {
               const out = i => { const p = win.at(i); return Qt.point(p.x + win.nw, p.y + win.nh / 2); };
               const into = i => { const p = win.at(i); return Qt.point(p.x, p.y + win.nh / 2); };
               for (const i of win.sources) line(out("@"), into(i), Qt.alpha(Theme.accent, 0.55), false);
-              for (const w of BodgeState.g.wires)
-                line(out(w[0]), into(w[1]), w[0] === BodgeState.sel || w[1] === BodgeState.sel ? Theme.accent : Qt.alpha(Theme.text, 0.5), false);
+              c.font = "500 10px '" + Theme.uiFont + "'"; c.textAlign = "right";
+              for (const w of BodgeState.g.wires) {
+                const b = win.arrives(w), lit = w[0] === BodgeState.sel || w[1] === BodgeState.sel;
+                line(out(w[0]), b, lit ? Theme.accent : Qt.alpha(Theme.text, 0.5), false);
+                if (w[2]) { c.fillStyle = lit ? Theme.accent : Qt.alpha(Theme.text, 0.75); c.fillText(w[2], b.x - 9, b.y - 5); }
+              }
               if (BodgeState.mode === "wire" && BodgeState.wireTo && BodgeState.wireTo !== "@") line(out(BodgeState.sel), into(BodgeState.wireTo), Theme.accent, true);
               if (pull.from) line(out(pull.from), pull.to, Theme.accent, true);
             }
           }
           QtObject { id: pull; property string from: ""; property point to: Qt.point(0, 0) }
+          MouseArea {
+            anchors.fill: parent
+            property point last
+            onPressed: m => { last = Qt.point(m.x, m.y); keys.forceActiveFocus(); }
+            onPositionChanged: m => { win.off = Qt.point(win.off.x + m.x - last.x, win.off.y + m.y - last.y); last = Qt.point(m.x, m.y); }
+            onWheel: w => win.off = Qt.point(win.off.x + (w.modifiers & Qt.ShiftModifier ? w.angleDelta.y : w.angleDelta.x) / 2, win.off.y + (w.modifiers & Qt.ShiftModifier ? 0 : w.angleDelta.y) / 2)
+          }
 
           Row {
             x: 24; y: 18; spacing: 10
@@ -381,7 +445,7 @@ LazyLoader {
                 drag.target: parent; drag.threshold: 4
                 onPressed: { BodgeState.sel = nd.modelData; keys.forceActiveFocus(); }
                 onDoubleClicked: win.edit()
-                onPositionChanged: if (drag.active) BodgeState.move(nd.modelData, Math.max(win.nw + 54 - win.off.x, nd.x - win.off.x), nd.y - win.off.y)
+                onPositionChanged: if (drag.active) BodgeState.move(nd.modelData, nd.x - win.off.x, nd.y - win.off.y)
                 onReleased: if (drag.active) BodgeState.commit()
               }
               // Drag from the dot to wire this step to another.
@@ -402,7 +466,12 @@ LazyLoader {
                   }
                 }
               }
-              Rectangle { visible: BodgeState.g.wires.some(w => w[1] === nd.modelData) || win.sources.includes(nd.modelData)
+              Repeater {
+                model: BodgeState.g.wires.filter(w => w[1] === nd.modelData && w[2]).length ? BodgeState.g.wires.filter(w => w[1] === nd.modelData) : []
+                Rectangle { required property var modelData
+                            x: -4; y: win.arrives(modelData).y - nd.y - 4; width: 8; height: 8; radius: 4; color: Theme.crust; border { width: 1.5; color: Qt.alpha(Theme.text, 0.6) } }
+              }
+              Rectangle { visible: (BodgeState.g.wires.some(w => w[1] === nd.modelData) && !BodgeState.g.wires.some(w => w[1] === nd.modelData && w[2])) || win.sources.includes(nd.modelData)
                           x: -4; y: parent.height / 2 - 4; width: 8; height: 8; radius: 4; color: Theme.crust; border { width: 1.5; color: Qt.alpha(Theme.text, 0.6) } }
             }
           }
@@ -491,7 +560,9 @@ LazyLoader {
               color: BodgeState.error || (win.cur && win.cur.last && !win.cur.last.ok) ? Theme.urgent : win.faint
               text: BodgeState.busy ? "running..." : BodgeState.error ? BodgeState.error
                     : !win.cur || !win.cur.last ? "It hasn't run since the desktop started"
-                    : win.when(win.cur.last.at) + ", " + (win.cur.last.ms / 1000).toFixed(1) + " s, " + (win.cur.last.ok ? "every step passed" : "stopped: " + win.cur.last.error)
+                    : win.when(win.cur.last.at) + ", " + (win.cur.last.ms / 1000).toFixed(1) + " s, " + (!win.cur.last.ok ? "stopped: " + win.cur.last.error
+                                                                 : win.cur.last.steps.every(s => s.state !== "ok") ? "it didn't apply"
+                                                                 : win.cur.last.steps.some(s => s.state === "unmet") ? "done, though part of it didn't apply" : "every step passed")
             }
           }
           Column {
@@ -506,7 +577,7 @@ LazyLoader {
                 Label { x: 14; width: 150; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: BodgeState.g.nodes[modelData.id].title || ""
                         font.weight: modelData.id === BodgeState.sel ? Font.DemiBold : Font.Normal }
                 Small { x: 174; width: 100; anchors.verticalCenter: parent.verticalCenter; color: modelData.state === "failed" ? Theme.urgent : Theme.subtext
-                        text: modelData.state === "ok" ? modelData.size : modelData.state }
+                        text: modelData.state === "ok" ? modelData.size : modelData.state === "unmet" ? "didn't apply" : modelData.state }
                 Small { x: 284; width: parent.width - 284 - 70; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
                         text: (modelData.state === "failed" ? modelData.error : modelData.out !== undefined ? modelData.out : modelData.state === "ok" ? "not kept" : "").replace(/\s+/g, " ") }
                 Small { anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } text: modelData.ms !== undefined ? (modelData.ms / 1000).toFixed(1) + " s" : "" }

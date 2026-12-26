@@ -36,7 +36,9 @@ Singleton {
     if (r.how === "action") Bus.invoke(r.id, r.what);
     else if (r.how === "pipe") Quickshell.execDetached([vibe, "run", r.what]);
     else if (r.how === "keys") Compositor.pressKeys(r.what);
-    else Quickshell.execDetached(["notify-send", (table[verb] || {}).label || verb, "Nothing here to do that with"]);
+    else { Quickshell.execDetached(["notify-send", (table[verb] || {}).label || verb, "Nothing here to do that with"]); return; }
+    // Bodges can hang on a verb (`when: verb later`, plumb/triggers.py).
+    Quickshell.execDetached([vibe, "event", "verb:" + verb]);
   }
 
   IpcHandler {

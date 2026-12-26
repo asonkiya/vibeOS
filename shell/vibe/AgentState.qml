@@ -40,7 +40,7 @@ Singleton {
     if (!running) return "";
     const e = feed[feed.length - 1];
     if (e.t === "tool") return `${e.verb} ${(e.what || "").split("/").pop()}`;
-    return e.t === "say" ? "thinking" : "starting";
+    return e.t === "say" ? "thinking" : e.t === "bodge" ? "made a bodge" : "starting";
   }
   // Set by a failed reload. The old shell keeps running when one fails, so
   // this lives until the next good reload replaces everything.

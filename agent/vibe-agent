@@ -57,9 +57,12 @@ read it, so a new kind of thing or a new verb is an entry there, not code. `bin/
 what something is. Joining apps together: `bin/vibe run 'stage | stage'` (plumb/pipe.py lists the
 stages; `llm WORDS` has a model work on the text), saved with `bin/vibe bodge NAME 'PIPE' title=... on=KIND key=...`,
 or, when it branches or joins, `bin/vibe bodge NAME --json '{"title": .., "nodes": {"a": {"stage": "..", "x": 0, "y": 0}}, "wires": [["a", "b"]]}'`
-(steps 190 apart across, 90 down). Asked for a bodge, make one this way and try it with `bin/vibe run NAME` where that is
-harmless. A bodge you save or change waits for the owner to keep it (the Bodges window, Super+B) before its key or verb
-works, and you can't run `sh:` or `keys` steps: say so in your last line.
+(steps 190 apart across, 90 down; a wire with a third item, ["a", "b", "heading"], is a named input the step uses as {heading};
+an `only on video` / `only matches REGEX` step lets the rest run only when it holds; "when": "every 30m" | "at 9:00 weekdays" |
+"file ~/Downloads/*.pdf" | "app CLASS" | "copy" | "verb later" makes it run by itself). Asked for a bodge, make one this way
+and try it with `bin/vibe run NAME` where that is harmless. A bodge you save or change shows as a card in this thread and
+waits for the owner to keep it there (or in the Bodges window, Super+B) before its key, verb or `when` works, and you can't
+run `sh:`, `keys`, `click` or `drag` steps: say so in your last line.
 Finish with one or two plain sentences saying what changed."""
 
 

@@ -1,5 +1,6 @@
 import QtQuick
 import qs
+import qs.bodge
 
 // The current thread: what was asked, what the agent touched and said, and
 // what each run committed. Newest at the bottom, kept scrolled there.
@@ -9,6 +10,7 @@ ListView {
   spacing: 6
   boundsBehavior: Flickable.StopAtBounds
   onCountChanged: Qt.callLater(positionViewAtEnd)
+  onContentHeightChanged: Qt.callLater(positionViewAtEnd)   // a card that grew after it was added
   Component.onCompleted: positionViewAtEnd()
 
   // Empty thread: say what this is for, and offer a few requests to try.
@@ -54,7 +56,7 @@ ListView {
   delegate: Loader {
     required property var modelData
     width: ListView.view.width
-    sourceComponent: ({ ask: askRow, tool: toolRow, say: sayRow, done: doneRow, error: errorRow, undo: undoRow })[modelData.t] || null
+    sourceComponent: ({ ask: askRow, tool: toolRow, say: sayRow, done: doneRow, error: errorRow, undo: undoRow, bodge: bodgeRow })[modelData.t] || null
     property var e: modelData
   }
 
@@ -166,6 +168,96 @@ ListView {
       text: "✗ " + e.text; wrapMode: Text.Wrap
       color: Theme.urgent
       font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2 }
+    }
+  }
+  // A bodge the agent made or changed in this thread: what it is, and the owner's
+  // yes or no to it (plumb/pipe.py: nothing of the agent's has a key, a verb or a
+  // time of its own until it is kept). One card a bodge: earlier saves fold away.
+  Component {
+    id: bodgeRow
+    Item {
+      id: row
+      readonly property bool latest: {
+        const f = AgentState.feed;
+        for (let i = f.length - 1; i >= 0; i--) if (f[i].t === "bodge" && f[i].name === e.name) return f[i].at === e.at;
+        return false;
+      }
+      readonly property var b: BodgeState.list.find(x => x.name === e.name) || null
+      readonly property var ids: b ? Object.keys(b.graph.nodes) : []
+      visible: latest
+      implicitHeight: latest ? card.height + 4 : 0
+      Component.onCompleted: if (latest) BodgeState.refresh()
+      Rectangle {
+        id: card
+        width: parent.width; height: col.implicitHeight + 22; radius: 10
+        color: Theme.surface; border { width: 1; color: Qt.alpha(Theme.text, 0.14) }
+        Column {
+          id: col
+          x: 11; y: 11; width: parent.width - 22; spacing: 9
+          Row {
+            spacing: 8
+            Text { id: name; text: row.b ? row.b.title : e.name; color: Theme.text; font { family: Theme.uiFont; pixelSize: Theme.fontSize + 1; weight: Font.DemiBold } }
+            Text { anchors.baseline: name.baseline; color: Theme.subtext; font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 }
+                   text: !row.b ? "a bodge, thrown away" : row.b.broken ? "a bodge that doesn't hold together" : "a bodge of " + row.ids.length + (row.ids.length === 1 ? " step" : " steps") }
+          }
+          // The steps, drawn small.
+          Item {
+            id: mini
+            visible: row.ids.length > 0
+            readonly property var ns: row.b ? row.b.graph.nodes : ({})
+            readonly property real x0: Math.min(...row.ids.map(i => ns[i].x))
+            readonly property real y0: Math.min(...row.ids.map(i => ns[i].y))
+            readonly property real spanX: Math.max(...row.ids.map(i => ns[i].x)) - x0
+            readonly property real spanY: Math.max(...row.ids.map(i => ns[i].y)) - y0
+            readonly property real fx: Math.min(0.56, (width + 6) / (spanX + 190))
+            readonly property real fy: Math.min(0.36, spanY ? 120 / spanY : 1)
+            readonly property real bw: Math.max(36, Math.min(96, fx * 190 - 6))
+            function at(i): point { return Qt.point((ns[i].x - x0) * fx, (ns[i].y - y0) * fy); }
+            width: parent.width; height: spanY * fy + 26
+            Canvas {
+              anchors.fill: parent
+              property var deps: [row.b, Theme.day, width]
+              onDepsChanged: requestPaint()
+              onPaint: {
+                const c = getContext("2d");
+                c.reset(); c.strokeStyle = Qt.alpha(Theme.text, 0.5); c.lineWidth = 1.2;
+                for (const w of (row.b ? row.b.graph.wires : [])) {
+                  const a = mini.at(w[0]), b = mini.at(w[1]), bend = Math.max(8, (b.x - a.x - mini.bw) / 2);
+                  c.beginPath(); c.moveTo(a.x + mini.bw, a.y + 13); c.bezierCurveTo(a.x + mini.bw + bend, a.y + 13, b.x - bend, b.y + 13, b.x, b.y + 13); c.stroke();
+                }
+              }
+            }
+            Repeater {
+              model: row.ids
+              Rectangle {
+                required property string modelData
+                x: mini.at(modelData).x; y: mini.at(modelData).y; width: mini.bw; height: 26; radius: 7
+                color: Theme.base; border { width: 1; color: Qt.alpha(Theme.text, 0.18) }
+                Text { anchors.centerIn: parent; width: parent.width - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                       text: mini.ns[modelData].title || ""; color: Theme.text; font { family: Theme.uiFont; pixelSize: Theme.fontSize - (mini.bw < 80 ? 3 : 2); weight: Font.Medium } }
+              }
+            }
+          }
+          Text {
+            visible: !!row.b && !row.b.broken
+            width: parent.width; wrapMode: Text.Wrap
+            color: Theme.subtext; font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 }
+            text: !row.b ? "" : "Starts " + BodgeState.triggerText(row.b) + ". "
+                  + (row.b.kept ? "Kept." : "Until you keep it, it runs only when asked to by name.")
+                  + (!row.b.last ? "" : !row.b.last.ok ? " Its last run stopped: " + row.b.last.error + "."
+                     : row.b.last.steps.every(s => s.state !== "ok") ? " Its last run didn't apply to what was in front." : " Its last run went through.")
+          }
+          Row {
+            visible: !!row.b
+            spacing: 6
+            HudButton { visible: !!row.b && !row.b.kept && !row.b.broken; label: "Keep"; on: true; onClicked: BodgeState.keepIt(e.name) }
+            HudButton { visible: !!row.b && !row.b.broken; label: BodgeState.busy ? "Running" : "Run"; enabled: !BodgeState.busy
+                        onClicked: { if (BodgeState.hands(e.name)) AgentState.open = false; BodgeState.run(e.name); } }
+            HudButton { label: "Open the graph"; onClicked: { BodgeState.show(e.name); AgentState.open = false; } }
+            HudButton { label: "Throw away"; onClicked: BodgeState.remove(e.name) }
+          }
+        }
+      }
     }
   }
   Component {

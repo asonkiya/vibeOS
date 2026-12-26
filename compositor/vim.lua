@@ -360,9 +360,17 @@ function M.setup(o)
     end
     bind("SPACE", "<Space>")
 
+    -- A shell panel that has the keyboard (Spotlight, the HUD, Bodges...) is not the
+    -- window under it: while one is up, the window's Normal mode must not take its keys.
+    local function covered()
+        for _, l in ipairs(hl.get_layers() or {}) do
+            if (l.keyboard_interactivity or 0) ~= 0 then return true end
+        end
+        return false
+    end
     local function focus()
         local w = hl.get_active_window()
-        local ok = w and eligible(w) and on()
+        local ok = w and eligible(w) and on() and not covered()
         M.addr = ok and w.address or nil
         if ok and M.ctx[w.address] == nil then M.ctx[w.address] = files(w) and "list" or "text" end
         M.visual = false; M.one = false; M.wait = nil; clear()
@@ -434,6 +442,8 @@ function M.setup(o)
     }
 
     hl.on("window.active", focus)
+    local function layers() hl.timer(focus, { timeout = 40, type = "oneshot" }) end
+    hl.on("layer.opened", layers); hl.on("layer.closed", layers)
     -- A window that is gone takes its mode with it (addresses get used again).
     local function forget()
         hl.timer(function()

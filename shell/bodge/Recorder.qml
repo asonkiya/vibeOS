@@ -19,6 +19,7 @@ LazyLoader {
     color: "transparent"
 
     readonly property int keys: BodgeState.recorded.filter(l => l[0] === "k").length
+    readonly property int clicks: BodgeState.recorded.filter(l => l[0] === "c" || l[0] === "d").length
     readonly property int windows: Math.max(0, BodgeState.recorded.filter(l => l[0] === "f").length - 1)
 
     Rectangle {
@@ -41,8 +42,9 @@ LazyLoader {
           color: BodgeState.frontPrivate ? Theme.accent : Theme.subtext
           font { family: Theme.uiFont; pixelSize: Theme.fontSize }
           text: BodgeState.frontPrivate ? "Paused: nothing is written down in a private window."
-                : keys + (keys === 1 ? " key" : " keys") + (windows ? ", " + windows + (windows === 1 ? " change of window" : " changes of window") : "")
-                  + ". Keys and which app is in front, not the mouse."
+                : keys + (keys === 1 ? " key" : " keys") + (clicks ? ", " + clicks + (clicks === 1 ? " click" : " clicks") : "")
+                  + (windows ? ", " + windows + (windows === 1 ? " change of window" : " changes of window") : "")
+                  + ". Keys, clicks and which app is in front."
         }
         Row {
           spacing: 6
@@ -54,7 +56,7 @@ LazyLoader {
               color: modelData[1] ? Theme.accent : Qt.alpha(Theme.text, 0.1)
               Text { id: t; anchors.centerIn: parent; text: modelData[0]; color: modelData[1] ? Theme.onAccent : Theme.text
                      font { family: Theme.uiFont; pixelSize: Theme.fontSize; weight: Font.DemiBold } }
-              TapHandler { onTapped: BodgeState.stopRecording(modelData[1]) }
+              TapHandler { onTapped: BodgeState.stopRecording(modelData[1], true) }
             }
           }
         }

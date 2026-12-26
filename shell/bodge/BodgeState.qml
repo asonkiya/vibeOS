@@ -22,7 +22,7 @@ Singleton {
   property alias name: keep.name            // the bodge shown
   PersistentProperties { id: keep; reloadableId: "bodges"; property bool open: false; property string name: "" }
 
-  property var list: []                     // [{name, title, on, key, macro, kept, pipe, graph, last, broken?}]
+  property var list: []                     // [{name, title, on, key, when, macro, kept, pipe, graph, last, broken?}]
   property var catalog: []                  // [{stage, title, hint}] step kinds
   property var actions: []                  // [{stage, title, hint, kind}] what is open now can do
   readonly property var cur: list.find(b => b.name === name) || null
@@ -42,6 +42,13 @@ Singleton {
     g = cur ? JSON.parse(JSON.stringify(cur.graph)) : { nodes: {}, wires: [] };
     if (sel !== "@" && !g.nodes[sel]) sel = "@";
   }
+  // How a bodge starts, in a few words.
+  function triggerText(b): string {
+    if (!b) return "";
+    const t = [b.key ? b.key.split(/\s*\+\s*/).map(w => w.length > 1 ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w).join(" ") : "",
+               (b.when || "").replace(/^verb (\w+)$/, "after the verb $1").replace(/^file /, "when a file appears: ").replace(/^app (.+)$/, "when $1 opens").replace(/^copy$/, "when something is copied"), b.on ? "on " + (b.on === "any" ? "anything" : "a " + b.on) : ""].filter(x => x);
+    return t.length ? t.join(", ") : "by name";
+  }
   function show(n: string): void { if (n !== name) { undo = []; sel = "@"; } name = n; open = true; }
   function refresh(): void { lister.running = false; lister.running = true; }
   Process {
@@ -60,14 +67,14 @@ Singleton {
   FileView {
     path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/vibeos/bodges.json"
     watchChanges: true; printErrors: false
-    onFileChanged: if (root.open) root.refresh()
+    onFileChanged: root.refresh()            // also while shut: the HUD shows a card for one the agent made
   }
 
   // --- changing the one on screen ---
   function body(): var {
     const c = cur || {}, nodes = {};
     for (const i in g.nodes) nodes[i] = { stage: g.nodes[i].stage, x: Math.round(g.nodes[i].x), y: Math.round(g.nodes[i].y) };
-    return { title: c.title || name, on: c.on || "", key: c.key || "", macro: !!c.macro, nodes: nodes, wires: g.wires };
+    return { title: c.title || name, on: c.on || "", key: c.key || "", when: c.when || "", macro: !!c.macro, nodes: nodes, wires: g.wires };
   }
   function commit(b, remember): void {
     if (!name) return;
@@ -114,6 +121,14 @@ Singleton {
     if (at >= 0) g.wires.splice(at, 1); else g.wires.push([a, b]);
     touch(); commit();
   }
+  // A wire with a name carries a named input (`{heading}` in the step it goes to); "" takes the name off.
+  function nameWire(a: string, b: string, name: string): void {
+    const w = g.wires.find(w => w[0] === a && w[1] === b), n = name.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+    if (!w || (w[2] || "") === n) return;
+    if (n && !/^[a-z]/.test(n)) { error = "a wire's name starts with a letter"; return; }
+    w.length = 2; if (n) w.push(n);
+    touch(); commit();
+  }
   function setMeta(k: string, v: string): void {
     const b = body(); b[k] = v.trim(); commit(b);
   }
@@ -132,13 +147,16 @@ Singleton {
   function keepIt(n: string): void { tool.exec({ command: [vibe, "bodge", "--keep", n] }); }
   Process { id: tool; onExited: root.refresh() }
 
+  // Whether a bodge presses keys, pastes or clicks: those go to the window in front,
+  // which must not be one of the shell's own.
+  function hands(n: string): bool {
+    const b = list.find(x => x.name === n);
+    return !!b && Object.values(b.graph.nodes).some(x => /^(keys|paste|click|drag)\b/.test(x.stage));
+  }
   function run(n: string): void {
     if (busy) return;
     busy = true; error = "";
-    // Keys and a paste go to the window in front, which must not be this one.
-    const b = list.find(x => x.name === n);
-    const hands = !!b && Object.values(b.graph.nodes).some(x => /^(keys|paste)\b/.test(x.stage));
-    if (hands && open) { open = false; later.n = n; later.start(); }
+    if (hands(n)) { open = false; later.n = n; later.start(); }
     else runner.exec({ command: [vibe, "run", n] });
   }
   Timer { id: later; property string n; interval: 400; onTriggered: runner.exec({ command: [root.vibe, "run", n] }) }
@@ -161,14 +179,15 @@ Singleton {
     if (recording) Quickshell.execDetached(["hyprctl", "eval", "return VibeMacro.private(" + (frontPrivate ? "true" : "false") + ")"]);
   }
   function record(): void {
-    if (recording) { stopRecording(true); return; }
+    if (recording) { stopRecording(true, false); return; }
     recorded = []; open = false; recording = true;
     rec.exec({ command: [vibe, "macro", "start"] });
     tellPrivate();
   }
-  function stopRecording(save: bool): void {
+  // `clicked`: stopped with the panel's button, so the last click written down is that one.
+  function stopRecording(save: bool, clicked: bool): void {
     recording = false;
-    stopper.exec({ command: [vibe, "macro", save ? "stop" : "cancel"] });
+    stopper.exec({ command: [vibe, "macro", save ? "stop" : "cancel"].concat(clicked ? ["--clicked"] : []) });
   }
   Process { id: rec; onExited: recFile.reload() }
   Process {
@@ -189,7 +208,7 @@ Singleton {
     function open(name: string): void { if (name) root.show(name); else root.open = true; }
     function close(): void { root.open = false; }
     function record(): void { root.record(); }
-    function cancelRecording(): void { if (root.recording) root.stopRecording(false); }
+    function cancelRecording(): void { if (root.recording) root.stopRecording(false, false); }
     function state(): string {
       return JSON.stringify({ open: root.open, name: root.name, sel: root.sel, mode: root.mode, wireTo: root.wireTo, wires: root.g.wires.length, busy: root.busy, error: root.error, recording: root.recording,
                               recorded: root.recorded.length, bodges: root.list.map(b => ({ name: b.name, kept: b.kept, steps: Object.keys(b.graph.nodes).length })) });
