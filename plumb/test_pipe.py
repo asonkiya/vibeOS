@@ -3,7 +3,7 @@
 and what is refused. python3 plumb/test_pipe.py"""
 import json, os, sys, tempfile, types
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-os.environ["XDG_CONFIG_HOME"], os.environ["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(), tempfile.mkdtemp()
+os.environ["XDG_CONFIG_HOME"], os.environ["XDG_RUNTIME_DIR"], os.environ["HOME"] = tempfile.mkdtemp(), tempfile.mkdtemp(), tempfile.mkdtemp()      # never the real ones
 os.environ.pop("VIBEOS_AGENT", None)
 import pipe, triggers
 
@@ -236,7 +236,7 @@ pipe.save("w8", {"pipe": "text k", "key": "SUPER + F8"})
 oldf = os.path.join(os.path.dirname(pipe.own_path()), "bodge-keys.lua"); open(oldf, "w").write("os.execute('x')")
 real_write_keys(pipe.saved())
 lua = open(os.path.join(os.path.dirname(pipe.kept_path()), "bodge-keys.lua")).read()
-ok("#12 keys file in vibeos-private, runs --kept", 'run --kept w8")' in lua and "SUPER + F8" in lua)
+ok("#12 keys file in vibeos-private, runs --kept, from a key", 'run --kept --from key w8")' in lua and "SUPER + F8" in lua)
 ok("#12 the old one is gone", os.path.exists(oldf), False)
 
 # #7: press returns once vibeos-keys has said the keys are out.
@@ -279,7 +279,8 @@ ok("#6 all three, one by one", sorted(fired), sorted(paths))
 
 # (a): the daemon keeps a bodge's state over a moment when bodges.json can't be read.
 fires = []
-triggers.fire = lambda t, name, text="", agent=False, key=None: fires.append((name, text, agent)) or True
+real_fire = triggers.fire
+triggers.fire = lambda t, name, text="", agent=False, cause="", key=None: fires.append((name, text, agent)) or True
 triggers.select = types.SimpleNamespace(select=lambda *a: ([], [], []))
 clock = [time.mktime((2026, 12, 26, 9, 0, 5, 0, 0, -1))]
 pipe.save("w9", {"pipe": "text at", "when": "at 9:00"})
@@ -315,7 +316,7 @@ pipe.remove("w9")
 # #3, #4, #5, (b) for real: the daemon in its own process, with a fake `vibe` and `wl-paste`.
 D = tempfile.mkdtemp(); fb = os.path.join(D, "bin"); os.makedirs(fb); os.makedirs(os.path.join(D, "vibeos")); os.makedirs(os.path.join(D, "vibeos-private"))
 open(os.path.join(fb, "wl-paste"), "w").write('#!/bin/sh\necho "$@" >> "$LOG"\ncase "$1" in --watch) exit 0;; -l) echo text/plain;; *) echo hello;; esac\n')
-open(os.path.join(fb, "vibe"), "w").write('#!/bin/sh\necho "$VIBEOS_AGENT|$VIBEOS_TRIGGERED|$*" >> "$RUNS"\n')
+open(os.path.join(fb, "vibe"), "w").write('#!/bin/sh\necho "$VIBEOS_AGENT|$VIBEOS_TRIGGERED|$*|$(cat)" >> "$RUNS"\n')
 for f in ("wl-paste", "vibe"): os.chmod(os.path.join(fb, f), 0o755)
 env = dict(os.environ, XDG_CONFIG_HOME=D, XDG_RUNTIME_DIR=D, PATH=fb + ":" + os.environ["PATH"], LOG=D + "/log", RUNS=D + "/runs")
 env.pop("VIBEOS_AGENT", None); env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
@@ -325,11 +326,12 @@ json.dump({n: pipe.digest(b) for n, b in bc.items()}, open(os.path.join(D, "vibe
 here = os.path.dirname(os.path.abspath(__file__))
 dm = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {here!r}); import triggers; triggers.serve({fb + '/vibe'!r}, {D + '/events'!r}, lambda: False, lambda: False)"], env=env)
 time.sleep(1.5)
-open(D + "/events", "a").write('{"name": "go", "text": "x", "agent": true}\n')
+st0 = json.load(open(D + "/vibeos/triggers.json")) if os.path.exists(D + "/vibeos/triggers.json") else {}
+open(D + "/events", "a").write('{"name": "go", "text": "zz-marker-1", "agent": true}\n')
 time.sleep(1.5)
 json.dump([1, 2], open(os.path.join(D, "vibeos", "bodges.json"), "w")); time.sleep(1.2)
 json.dump({"e": {"pipe": "text e", "when": "event go"}, "z": "zz"}, open(os.path.join(D, "vibeos", "bodges.json"), "w")); time.sleep(1.2)
-open(D + "/events", "a").write('{"name": "go", "text": "y"}\n'); time.sleep(3)
+open(D + "/events", "a").write('{"name": "go", "text": "zz-marker-2"}\n'); time.sleep(3)
 alive = dm.poll() is None; dm.kill()
 calls = open(D + "/log").read().splitlines() if os.path.exists(D + "/log") else []
 runs = open(D + "/runs").read().splitlines() if os.path.exists(D + "/runs") else []
@@ -337,8 +339,218 @@ ok("(b) the daemon lives through a `when` of 123 and a bodges.json that is a lis
 tl = open(D + "/vibeos/triggers.log").read() if os.path.exists(D + "/vibeos/triggers.log") else ""
 ok("#4 it logs to triggers.log, and nothing went wrong", ("started" in tl, "Traceback" in tl), (True, False))
 ok("#5 a watcher that exits isn't restarted in a spin", 1 <= sum(c.startswith("--watch") for c in calls) <= 4, True)
-ok("#3 the agent's event runs as the agent's, by --kept", "1|1|run --kept e x" in runs, True)
-ok("#3 the owner's as the owner's", "|1|run --kept e y" in runs, True)
+ag = [l for l in runs if l.startswith("1|1|") and l.endswith("--kept --stdin e|zz-marker-1")]
+ok("#3 the agent's event runs as the agent's, by --kept, the input on stdin", len(ag), 1)
+ok("#3 the owner's as the owner's", any(l.startswith("|1|") and l.endswith("--kept --stdin e|zz-marker-2") for l in runs), True)
+ok("h16 the run says where it came from", "--from trigger --cause event go, 11 characters --run-id " in (ag or [""])[0])
+ok("h16 the status, at the start", (bool(st0.get("pid")), bool(st0.get("beat")), st0.get("bodges", {}).get("e", {}).get("state"), st0.get("bodges", {}).get("n", {}).get("state") != "listening"), (True, True, "listening", True))
+jl = open(D + "/vibeos/triggers.jsonl").read() if os.path.exists(D + "/vibeos/triggers.jsonl") else ""
+ok("h16 the journal: started, fired twice, no event text", ('"daemon"' in jl and '"started"' in jl, jl.count('"fired"'), "zz-marker" in jl + open(D + "/vibeos/triggers.json").read()), (True, 2, False))
+
+# --- why did or didn't it run? (pipeline/plan-history.md) -------------------------------
+triggers.fire = real_fire
+front.clear(); front.update(kind="page", surface="", app="foot", title="")
+rdir = pipe.runs_dir()
+whole = lambda n: open(os.path.join(rdir, n + ".json")).read()
+pipe.save("h1", {"pipe": "text a"})
+for _ in range(25): pipe.run("h1", "", bus)
+r1 = pipe.read_runs("h1")
+ids = [int(r["id"]) for r in r1["runs"]]
+ok("h1 25 runs: 20 kept, newest first", (r1["v"], len(ids), ids == sorted(ids, reverse=True), len(set(ids))), (2, 20, True, 20))
+ok("h1 written whole, only ours", ([f for f in os.listdir(rdir) if f.endswith(".tmp")], oct(os.stat(os.path.join(rdir, "h1.json")).st_mode & 0o777)), ([], "0o600"))
+ok("h4 done", r1["runs"][0]["outcome"], "done")
+
+pipe.save("h2", {"pipe": "text b"})
+json.dump({"at": 1766750000, "ms": 3, "ok": True, "error": None, "steps": [{"id": "n0", "state": "ok", "size": "1 word", "out": "b"}]}, open(os.path.join(rdir, "h2.json"), "w"))
+ok("h2 a file of the first kind is one run", [(r["from"], r["id"], r["outcome"]) for r in pipe.read_runs("h2")["runs"]], [("unknown", "1766750000000", "done")])
+pipe.run("h2", "", bus)
+ok("h2 ... and moved over on the next write", (json.loads(whole("h2"))["v"], len(json.loads(whole("h2"))["runs"])), (2, 2))
+
+D3 = tempfile.mkdtemp(); open(os.path.join(D3, "there"), "w").write("yes")
+pipe.save("h3", {"pipe": f"read {D3}/{{input}}", "title": "Reader"})
+pipe.run("h3", "there", bus)
+for _ in range(25):
+    try: pipe.run("h3", "gone", bus)
+    except pipe.Stop: pass
+r3 = pipe.read_runs("h3")["runs"]
+ok("h3 the last one that worked is pinned", (len(r3), r3[-1]["outcome"]), (21, "done"))
+ok("h4 failed: where, and each step's title", (r3[0]["outcome"], r3[0]["failed_at"], r3[0]["failed_title"], r3[0]["steps"][0]["title"], r3[0]["ok"]), ("failed", "n0", "Read file", "Read file", False))
+pipe.run("notes", "", bus)
+ok("h4 partly", pipe.last_run("notes")["outcome"], "partly")
+pipe.save("h4u", {"pipe": "only on video | text x"})
+pipe.run("h4u", "", bus)
+ok("h4 unmet", pipe.last_run("h4u")["outcome"], "unmet")
+pipe.save("h5", {"pipe": "text mine"}); as_agent(lambda: pipe.save("h5", {"pipe": "text theirs"}))
+try: pipe.run("h5", "", bus, kept=True, how={"from": "key"}); ok("h4 refused", "ran", "refused")
+except pipe.Stop as e: ok("h4 refused, recorded, told", (pipe.last_run("h5")["outcome"], pipe.last_run("h5")["steps"], e.code, e.tell), ("refused", [], 4, False))
+try: pipe.run("h5", "", bus, kept=True, how={"from": "key", "tells": True})
+except pipe.Stop as e: ok("h4 ... a key's is told every time", e.tell, True)
+
+for _ in range(3):
+    try: pipe.run("w7", "", chatbus)
+    except pipe.Stop: pass
+ok("h5 nothing a chat app said in the whole record", ("SECRET" in whole("w7"), len(pipe.read_runs("w7")["runs"])), (False, 4))
+
+privbus = types.SimpleNamespace(front=lambda: front, kind=lambda ref: "", under=bus.under, private_front=lambda: True)
+real_sel, pipe.plumb.selection = pipe.plumb.selection, lambda: "PRIVATE-X"
+pipe.save("h6", {"pipe": "selection | text got {input}"})
+ok("h6 a private window in front: the run goes on", pipe.run("h6", "", privbus), "got PRIVATE-X")
+ok("h6 ... and the record has sizes only", ("PRIVATE-X" in whole("h6"), pipe.last_run("h6")["steps"][0].get("size"), "out" in pipe.last_run("h6")["steps"][1]), (False, "1 word", False))
+pipe.plumb.selection = real_sel
+
+def clip_run(cmd, **k):
+    if cmd[:2] == ["wl-paste", "-l"]: return types.SimpleNamespace(stdout="text/plain\nx-kde-passwordManagerHint\n", returncode=0)
+    if cmd[0] == "wl-paste": return types.SimpleNamespace(stdout="hunter2", returncode=0)
+    return stub(cmd, **k)
+subprocess.run = clip_run
+pipe.save("h7", {"pipe": "clipboard | text {input}!"})
+ok("h7 a secret on the clipboard", pipe.run("h7", "", bus), "hunter2!")
+ok("h7 ... is not written down", ("hunter2" in whole("h7"), [("out" in x) for x in pipe.last_run("h7")["steps"]]), (False, [False, False]))
+subprocess.run = stub
+
+pipe.save("h8", {"pipe": " | ".join(f"text {i:02d}" + "y" * 238 for i in range(50))})
+for _ in range(30): pipe.run("h8", "", bus)
+r8 = pipe.read_runs("h8")["runs"]
+ok("h8 bounds: the file, the steps, the rest counted", (len(whole("h8").encode()) <= pipe.RUNS_CAP, max(len(r["steps"]) for r in r8), r8[0]["more"], len(r8) >= 1), (True, 40, 10, True))
+
+D9 = tempfile.mkdtemp(); open(os.path.join(D9, "fine"), "w").write("ok")
+pipe.save("h9", {"pipe": f"read {D9}/{{input}}"})
+def trig(data, frm="trigger"):
+    try: pipe.run("h9", data, bus, kept=True, how={"from": frm, "tells": frm != "trigger"}); return None
+    except pipe.Stop as e: return e.tell
+seq9 = [trig("a"), trig("a"), pipe.read_runs("h9")["fail"]["count"], trig("b"), trig("fine"), pipe.read_runs("h9")["fail"], trig("b")]
+pipe.save("h9", {"pipe": f"read {D9}/{{input}} | text x"})
+seq9.append(trig("b"))
+cnt = pipe.read_runs("h9")["fail"]["count"]
+seq9 += [trig("b", "key"), pipe.read_runs("h9")["fail"]["count"] == cnt]
+ok("h9 told once per step it stops at, whatever the error says; again after it worked or changed; a key's leaves that alone", seq9, [True, False, 2, False, None, None, True, True, True, True])
+pipe.save("h9u", {"pipe": f"only matches ^go | read {D9}/{{input}}"})
+seq9u = []
+for d9 in ("go-a", "nothing", "go-b", "nothing", "go-c"):
+    try: pipe.run("h9u", d9, bus, kept=True, how={"from": "trigger"}); seq9u.append(pipe.last_run("h9u")["outcome"])
+    except pipe.Stop as e: seq9u.append(e.tell)
+ok("h9 a run an `only` let go doesn't wipe the memory of failing", seq9u, [True, "unmet", False, "unmet", False])
+pipe.remove("h9u")
+
+json.dump(dict(json.load(open(pipe.own_path())), **{"../x": {"pipe": "text a"}}), open(pipe.own_path(), "w"))
+pipe.run("../x", "", bus)
+ok("h10 a name that would leave bodge-runs writes nothing", (os.path.exists(os.path.join(os.path.dirname(rdir), "x.json")), pipe.runs_path("../x"), pipe.runs_path(".h")), (False, None, None))
+pipe.remove("../x")
+
+pipe.save("h11", {"pipe": "text t"})
+th = [threading.Thread(target=lambda: [pipe.run("h11", "", bus) for _ in range(15)]) for _ in range(2)]
+[x.start() for x in th]; [x.join() for x in th]
+ok("h11 two at once: whole, 20 kept", len(json.loads(whole("h11"))["runs"]), 20)
+
+ok("h12 a copy's cause is its length", (triggers.cause_of("copy", None, "hello"), triggers.cause_of("event", "go", "hello"), triggers.cause_of("event", "verb:later", "")), ("copy, 5 characters", "event go, 5 characters", "verb later"))
+
+def tick_T(**kw):
+    evf = os.path.join(rd, "events-h"); open(evf, "w").close()
+    return dict({"vibe": "/usr/bin/true", "ev": open(evf), "front_private": lambda: False, "agent": lambda: False, "stamp": None, "rules": [], "memory": {}, "running": {}, "fired": {}, "ended": {},
+                 "hypr": None, "buf": b"", "hypr_tried": time.time() + 1e9, "clip": None, "clip_since": 0, "clip_last": None, "clip_next": 1e12, "clip_wait": 1}, **kw)
+jsonl = lambda: [json.loads(l) for l in open(os.path.join(rd, "triggers.jsonl"))] if os.path.exists(os.path.join(rd, "triggers.jsonl")) else []
+pipe.save("hc", {"pipe": "text c", "when": "copy"})
+pipe.save("ha", {"pipe": "text a", "when": "app obsidian"})
+fake_out = types.SimpleNamespace(read=lambda: b"\n")
+T13 = tick_T(front_private=lambda: True, clip=types.SimpleNamespace(stdout=fake_out, kill=lambda: None, wait=lambda: None))
+triggers.select = types.SimpleNamespace(select=lambda *a: ([fake_out], [], []))
+subprocess.run = lambda cmd, **k: types.SimpleNamespace(stdout="text/plain\n" if cmd[:2] == ["wl-paste", "-l"] else "hello", returncode=0)
+triggers.tick(T13)
+subprocess.run = stub
+j13 = [l for l in jsonl() if l.get("name") == "hc"]
+st13 = json.load(open(os.path.join(rd, "triggers.json")))
+ok("h13 a copy with a private window in front: why, and nothing of it", ([l.get("why") for l in j13], "hello" in open(os.path.join(rd, "triggers.jsonl")).read(), st13["bodges"]["hc"]["last"]["why"]), (["private-front"], False, "private-front"))
+ok("h13 the status: listening, and why not", (st13["bodges"]["ha"]["state"], st13["bodges"]["notes"]["state"]), ("listening", "not-kept"))
+
+class FakeHypr:
+    def recv(self, n): return b"openwindow>>a,agent,obsidian,x\n"
+fh = FakeHypr()
+T14 = tick_T(hypr=fh)
+triggers.select = types.SimpleNamespace(select=lambda *a: ([fh], [], []))
+triggers.tick(T14)
+ok("h14 a window on the agent's desktop", [l.get("why") for l in jsonl() if l.get("name") == "ha"], ["agent-desktop"])
+
+T15 = tick_T()
+triggers.fire(T15, "h15", "x", cause="event h15")
+T15["running"].pop("h15").wait()
+triggers.fire(T15, "h15", "x", cause="event h15")
+T15["running"]["h15"] = types.SimpleNamespace(poll=lambda: None)
+for _ in range(10): triggers.fire(T15, "h15", "x", cause="event h15")
+T15["running"].clear(); triggers.fire(T15, "h15", "x", cause="event h15")
+j15 = [(l["what"], l.get("why"), l.get("repeats")) for l in jsonl() if l.get("name") == "h15"]
+ok("h15 too soon, still running, ten of them one line", j15, [("fired", None, None), ("skipped", "too-soon", None), ("skipped", "running", None), ("skipped", "too-soon", 9)])
+
+clean_env = dict({k: v for k, v in os.environ.items() if k not in ("VIBEOS_AGENT", "VIBEOS_TRIGGERED")})
+cli = lambda *a, inp=None, **e: subprocess.Popen([sys.executable, vibe_bin, *a], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=dict(clean_env, **e)).communicate(inp)
+o, e = cli("bodge", "--log", "w1", "--json")
+ok("h17 `vibe bodge --log NAME --json`", (json.loads(o or "{}").get("v"), "Traceback" in e), (2, False))
+o, e = cli("triggers", "--status", XDG_RUNTIME_DIR=tempfile.mkdtemp())
+ok("h17 `vibe triggers --status` with no daemon", ("not running" in o, "Traceback" in e), (True, False))
+o, e = cli("run", "--from", "trigger", "--cause", "x", "--run-id", "42", "--kept", "w1")
+ok("h17 `vibe run --from --cause --run-id --kept`", (o, {k: pipe.last_run("w1").get(k) for k in ("id", "from", "cause", "by")}), ("two\n", {"id": "42", "from": "trigger", "cause": "x", "by": "by itself: x"}))
+pipe.save("hs", {"pipe": "text got {input}"})
+o, e = cli("run", "--stdin", "hs", inp="piped in")
+ok("h17 `vibe run --stdin NAME` takes the input on stdin", (o, pipe.last_run("hs")["from"]), ("got piped in\n", "cli"))
+o, e = cli("run", "hs", "-", inp="never read")
+ok("r10 a lone - is just text", o, "got -\n")
+o, e = cli("run", "hs", "by", "hand")
+ok("h17 ... and words still do", o, "got by hand\n")
+o, e = cli("triggers", VIBEOS_AGENT="1")
+ok("h17 the agent can't start the daemon", ("--status" in e, "Traceback" in e), (True, False))
+for a in (["bodge", "--log", "h3"], ["bodge", "--log", "h3", "1"], ["triggers", "--status"], ["triggers", "--log"]):
+    o, e = cli(*a)
+    ok("h17 `vibe " + " ".join(a) + "` reads", (bool(o.strip()), "Traceback" in e), (True, False))
+real_write_keys(pipe.saved())
+ok("h18 a key's run says it is a key's", "--from key w8" in open(os.path.join(os.path.dirname(pipe.kept_path()), "bodge-keys.lua")).read())
+# Review round (pipeline/review-history.md).
+chat_front = {"kind": "chat", "surface": "web:discord.com", "app": "chrome-discord.com__-Default", "title": "Discord"}
+for label, b_, frm in [("a private window", privbus, "verb"), ("a chat app", types.SimpleNamespace(front=lambda: chat_front, kind=lambda r: "", under=bus.under), "trigger")]:
+    pipe.save("r1", {"pipe": "text got {input} | read ~/x/{input}"})
+    try: pipe.run("r1", "PRIV-IN", b_, how={"from": frm, "tells": True}); ok("r1 fails", "ran", "failed")
+    except pipe.Stop as e: ok(f"r1 the input with {label} in front: not in the record, the error or what is told", ("PRIV-IN" in whole("r1") + str(e), pipe.last_run("r1")["input"]), (False, "1 word"))
+try: pipe.run("r1", "TYPED-IN", privbus, how={"from": "cli"})
+except pipe.Stop: pass
+ok("r1 ... but what the owner typed on the command line is theirs to see", "TYPED-IN" in whole("r1"), True)
+pipe.save("r3", {"pipe": "selection | text {input}!"})
+real_sel, pipe.plumb.selection = pipe.plumb.selection, lambda: "CHAT-MSG"
+pipe.run("r3", "", types.SimpleNamespace(front=lambda: chat_front, kind=lambda r: "", under=bus.under))
+pipe.plumb.selection = real_sel
+ok("r3 the selection with a chat app in front: sizes only", ("CHAT-MSG" in whole("r3"), [s_.get("size") for s_ in pipe.last_run("r3")["steps"]]), (False, ["1 word", "1 word"]))
+as_agent(lambda: pipe.run("r3", "", bus))
+o, e = cli("bodge", "--log", "r3", "--json", VIBEOS_AGENT="1")
+rr = json.loads(o or "{}").get("runs", [])
+ok("r2 the agent's --log: what steps gave only of its own runs", [(r_["agent"], any("out" in s_ for s_ in r_["steps"])) for r_ in rr], [(True, True), (False, False)])
+o, e = cli("bodge", "--log", "r1", "1", "--json", VIBEOS_AGENT="1")
+ok("r2 ... one run (the owner's errors are shown)", ([("out" in s_) for s_ in json.loads(o)["steps"]], json.loads(o)["outcome"]), ([False, False], "failed"))
+o, e = cli("bodge", "--json", VIBEOS_AGENT="1")
+ok("r2 ... and the window's listing", [any("out" in s_ for s_ in b_["last"]["steps"]) for b_ in json.loads(o)["bodges"] if b_["name"] == "r1"], [False])
+NB = tempfile.mkdtemp(); open(os.path.join(NB, "notify-send"), "w").write('#!/bin/sh\necho "$*" >> "$NLOG"\n'); os.chmod(os.path.join(NB, "notify-send"), 0o755)
+nlog = os.path.join(NB, "log")
+told = lambda *a: (cli(*a, PATH=NB + ":" + os.environ["PATH"], NLOG=nlog), open(nlog).read() if os.path.exists(nlog) else "")[1]
+ok("r4 a pipe without a name that fails is told, as before", "Bodge stopped" in told("run", "text a | read /nonexistent/zz"), True)
+os.path.exists(nlog) and os.remove(nlog)
+pipe.save("r4", {"pipe": "read /nonexistent/zz"})
+ok("r5 a window's run isn't told", told("run", "--from", "window", "r4"), "")
+n5 = told("run", "--from", "window", "--tell", "r4")
+ok("r5 ... unless --tell", ("-a Bodges" in n5, "x-vibeos-bodge-run:r4/" in n5, "Bodge stopped: r4" in n5), (True, True, True))
+pipe.save("r12", {"pipe": "text a"})
+pipe.record_run("r12", {"id": "4200", "at": 1, "outcome": "done", "from": "cli", "steps": []})
+pipe.record_run("r12", {"id": "4200", "at": 2, "outcome": "done", "from": "cli", "steps": []})
+ok("r12 the same id twice: both kept, told apart", sorted(r_["id"] for r_ in pipe.read_runs("r12")["runs"]), ["4200", "4201"])
+ok("r12 ids carry the pid", pipe.new_run_id(1000.0)[-2:] == "%02d" % (os.getpid() % 100) or int(pipe.new_run_id()) > 100000, True)
+ok("r13 one rule for names: ASCII", (pipe.good_name("tidy-2.x"), pipe.good_name("café"), pipe.good_name(".h"), pipe.runs_path("café")), (True, False, False, None))
+T11 = tick_T(); json.dump(dict(json.load(open(pipe.own_path())), r11={"pipe": "text a", "when": "every 10s"}), open(pipe.own_path(), "w"))
+k = pipe.kept_list(); k["r11"] = pipe.digest(pipe.saved()["r11"]); pipe.write_kept(k)
+triggers.select = types.SimpleNamespace(select=lambda *a: ([], [], []))
+triggers.tick(T11)
+ok("r11 a when that isn't understood says why", json.load(open(os.path.join(rd, "triggers.json")))["bodges"]["r11"]["say"], "its when isn't understood: every: 30 seconds at the least")
+pipe.save("r8", {"pipe": "text a", "when": "event r8"})
+T8 = tick_T(); triggers.tick(T8)
+T8["running"]["r8"], T8["fired"]["r8"], T8["status_at"] = subprocess.Popen(["true"]), time.time(), time.time()
+time.sleep(0.3); triggers.tick(T8)
+ok("r8 a run's end is in triggers.json at once", json.load(open(os.path.join(rd, "triggers.json")))["bodges"]["r8"].get("ended", {}).get("rc"), 0)
+for n in ("r1", "r3", "r4", "r8", "r11", "r12"): pipe.remove(n)
+for n in ("h1", "h2", "h3", "h4u", "h5", "h6", "h7", "h8", "h9", "h11", "hc", "ha", "hs"): pipe.remove(n)
 
 agent_env(True)
 print("all passed" if not bad else f"{bad} failed")

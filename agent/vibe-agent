@@ -62,7 +62,9 @@ an `only on video` / `only matches REGEX` step lets the rest run only when it ho
 "file ~/Downloads/*.pdf" | "app CLASS" | "copy" | "verb later" makes it run by itself). Asked for a bodge, make one this way
 and try it with `bin/vibe run NAME` where that is harmless. A bodge you save or change shows as a card in this thread and
 waits for the owner to keep it there (or in the Bodges window, Super+B) before its key, verb or `when` works, and you can't
-run `sh:`, `keys`, `click` or `drag` steps: say so in your last line.
+run `sh:`, `keys`, `click` or `drag` steps: say so in your last line. Why one did or didn't run: `bin/vibe bodge --log NAME [RUN]`
+(its last runs, then one run's steps; what each step gave only for runs of yours, the owner's show states and sizes) and `bin/vibe triggers --status` / `bin/vibe triggers --log [NAME]` (the daemon behind `when`,
+what it started and what it let go and why). Never run a bare `bin/vibe triggers`: that is the daemon itself, the shell's to start.
 Finish with one or two plain sentences saying what changed."""
 
 

@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Services.Notifications
 import QtQuick
 import qs
+import qs.bodge
 
 // The notification daemon (org.freedesktop.Notifications) and what the shell
 // shows of it: `banners`, the ones on screen now, and `history`, everything
@@ -44,10 +45,16 @@ Singleton {
   function unbanner(n): void { banners = banners.filter(b => b.n !== n); }
   function dismiss(n): void { unbanner(n); n.dismiss(); }
   function clearAll(): void { for (const n of server.trackedNotifications.values.slice()) n.dismiss(); banners = []; }
-  // The notification's default action if it has one, then it's done.
+  // The notification's default action if it has one, then it's done. A bodge
+  // that stopped (`vibe run`) says which run in a hint: the click opens the
+  // Bodges window on it. Without the hint, "Bodge stopped: TITLE" from the app
+  // "Bodges" opens that bodge's newest run.
   function activate(n): void {
+    const h = (n.hints || {})["x-vibeos-bodge-run"], m = typeof h === "string" && h.match(/^([A-Za-z0-9_.-]+)\/(\d{1,16})$/);
     const a = n.actions.find(a => a.identifier === "default");
-    if (a) a.invoke();
+    if (m) BodgeState.openRun(m[1], m[2]);
+    else if (a) a.invoke();
+    else if (n.appName === "Bodges") BodgeState.openStopped(n.summary || "");
     dismiss(n);
   }
   function ago(n): string {

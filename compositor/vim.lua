@@ -122,10 +122,17 @@ function M.setup(o)
     -- would otherwise take its Ctrl+X, since a bind doesn't see that keyboard's
     -- modifiers. Hyprland's send_shortcut is no use here either: sent from a
     -- bind, a letter's release never reaches the app (Ctrl+X became xxxxx).
-    local py = io.popen('basename "$(readlink -f "$(command -v python3)")" 2>/dev/null')
-    local exe = py and (py:read("l") or "") or ""
-    if py then py:close() end
-    if exe ~= "" then hl.device({ name = "hl-virtual-keyboard-" .. exe:lower(), keybinds = false }) end
+    -- Hyprland names a virtual keyboard after its client's binary (the real file:
+    -- python3 is python3.14). wtype gets the same rule: it builds its own keymap with
+    -- the first typed character on keycode 9, Escape's, so typed text (vm/vm type,
+    -- apps/vibeos-native, the wheel's text) set off the binds here ("mnop" became
+    -- Escape and 1 2 3). Nothing sends wtype keys to reach a desktop shortcut.
+    for _, cmd in ipairs({ "python3", "wtype" }) do
+        local p = io.popen('basename "$(readlink -f "$(command -v ' .. cmd .. ')")" 2>/dev/null')
+        local exe = p and (p:read("l") or "") or ""
+        if p then p:close() end
+        if exe ~= "" then hl.device({ name = "hl-virtual-keyboard-" .. exe:lower(), keybinds = false }) end
+    end
     local dir = (os.getenv("XDG_RUNTIME_DIR") or "/run/user/1000") .. "/vibeos"
     local out = {}
     local function send(mods, key)
@@ -141,7 +148,8 @@ function M.setup(o)
     -- up: pressed on the second keyboard while the same key was still down on the
     -- first (its press taken by our bind), it left Hyprland's key state out of step,
     -- and the next real press of that key was lost, in whatever had the focus.
-    local SAME = { [9] = true, [65] = true }
+    local SAME = { [9] = "- Escape", [65] = "- space" }
+    local downAt = {}
     local mods = held
     local function go()
         if #out == 0 or next(mods) then return end
@@ -547,8 +555,20 @@ function M.setup(o)
         if MODKEY[code] or SAME[code] then
             mods[code] = state == 1 or nil
             if state == 0 then go(); engineFlush()
-            elseif SAME[code] then          -- a release that never comes must not hold the keys back for good
-                hl.timer(function() if mods[code] then mods[code] = nil; go(); engineFlush() end end, { timeout = 1500, type = "oneshot" })
+            elseif SAME[code] then
+                -- Held past 1.5 s it is no tap: its pass-on is dropped, never sent while the
+                -- key is still down, and the other keys go on (a release that never came
+                -- must not hold them back for good either).
+                local n = (downAt[code] or 0) + 1
+                downAt[code] = n
+                hl.timer(function()
+                    if not mods[code] or downAt[code] ~= n then return end
+                    local keep, ktok = {}, {}
+                    for _, l in ipairs(out) do if l ~= SAME[code] then keep[#keep + 1] = l end end
+                    for _, t in ipairs(tokens) do if not (code == 9 and t == "@esc") then ktok[#ktok + 1] = t end end
+                    out = keep; tokens = ktok
+                    mods[code] = nil; go(); engineFlush()
+                end, { timeout = 1500, type = "oneshot" })
             end
         end
         if not M.one or state ~= 1 or not M.addr then return end

@@ -29,11 +29,14 @@ focused instance, else the first.
                                 what TEXT (default: the selection) is and what can be done
                                 with it, as JSON (plumb/rules.json); --do runs one of the verbs
   vibe selection                the text selected right now, in whatever app
-  vibe run 'PIPE' | [--kept] NAME [INPUT]
+  vibe run 'PIPE' | [--kept] [--from WHERE] [--cause WHY] [--run-id N] [--tell] [--stdin] NAME [INPUT]
                                 a bodge: stages joined with |, e.g.
                                 'do youtube.com transcript | save ~/notes/{date}.txt | notify Saved'
                                 (plumb/pipe.py lists the stages), or a saved one by name;
-                                --kept: only if the owner has kept it as it is now
+                                --kept: only if the owner has kept it as it is now;
+                                --from window|card|spotlight|key|verb|trigger|cli|agent and
+                                --cause: where it came from, for its record; --tell: a failure
+                                is notified whatever --from says; --stdin: the input from stdin
   vibe bodge [NAME 'PIPE' [title=.. on=KIND key='SUPER + F9']] | -d NAME
                                 saved bodges: list, save, delete. `on` makes it a verb for
                                 that kind of thing (url, file, text, any...), `key` binds it
@@ -41,11 +44,20 @@ focused instance, else the first.
                                 a bodge that branches or joins (plumb/pipe.py); --keep NAME [DIGEST]:
                                 the owner's yes (refused if it changed from DIGEST); --revert NAME:
                                 back to what it was before the agent changed it
+  vibe bodge --log NAME [RUN | -n N] [--json]
+                                its last runs: when, from where, how each ended; with RUN (its
+                                number in that list, or its id) what each step gave
   vibe macro start|stop|cancel  record keys, clicks and window changes into a bodge (Super+Shift+M)
   vibe event NAME [TEXT]        say that something happened: bodges whose `when` is
                                 `event NAME` run, with TEXT as their input
-  vibe triggers                 the daemon that runs bodges by themselves (their `when`:
-                                a time, a file appearing, an app opening, a copy, an event)
+  vibe triggers --status [--json]
+                                the daemon that runs bodges by themselves (their `when`: a time,
+                                a file appearing, an app opening, a copy, an event): is it
+                                running, what it listens for, and what isn't run by itself and why
+  vibe triggers --log [NAME] [-n 50] [--json]
+                                what it started and what it let go, and why
+  vibe triggers                 the daemon itself: the shell starts it (compositor/restart-shell.sh);
+                                not for the agent to run
   vibe private [add HOST]       the private list: sites and apps nothing here may read or
                                 drive (bus/private.py); `add` puts one on it
   vibe activity [HOURS]         what was in front, from the activity log (INTEROP-desk.md;
@@ -321,9 +333,14 @@ def bus_hands():
                 s = w["surface"] or {}
                 return "chat" if pipe.chatty({"kind": s.get("kind"), "surface": s.get("surface"), "app": w["class"], "title": w["title"]}) else s.get("kind") or ""
         return ""
+    def private_front():
+        global _snap
+        _snap = None
+        w = hypr("activewindow") or {}
+        return bool(w) and bool(private_windows([w]))
     return types.SimpleNamespace(resolve=lambda ref: resolve(asyncio.run(snapshot())[0], ref),
                                  request=lambda msg, reply: asyncio.run(request(msg, reply, timeout=30)),
-                                 kind=kind, front=front, under=under, focus=focus)
+                                 kind=kind, front=front, under=under, focus=focus, private_front=private_front)
 
 def thing_value(t):
     f = t["fields"]
@@ -344,24 +361,98 @@ def plumb_cmd(rest):
             if b.get("on") in (t["kind"], "any") or (b.get("on") == "text" and t["kind"] == "word")]
     if verb is None:
         out({"thing": {k: t[k] for k in ("kind", "title", "fields")}, "verbs": plumb.verbs(t) + mine}); return 0
-    if verb.startswith("bodge:"): return run_pipe(["--kept", verb[6:], thing_value(t)])
+    if verb.startswith("bodge:"): return run_pipe(["--from", "verb", "--cause", t["kind"], "--kept", verb[6:], thing_value(t)])
     err = plumb.do(t, verb)
     if err: print(err, file=sys.stderr)
     return 1 if err else 0
 
 def run_pipe(rest):
-    kept = rest[:1] == ["--kept"]
-    if kept: rest = rest[1:]
+    how, kept, rest = {}, False, list(rest)
+    tell, stdin = False, False
+    while rest and rest[0] in ("--kept", "--from", "--cause", "--run-id", "--tell", "--stdin"):
+        f = rest.pop(0)
+        if f == "--kept": kept = True; continue
+        if f == "--tell": tell = True; continue
+        if f == "--stdin": stdin = True; continue
+        v = rest.pop(0) if rest else ""
+        if f == "--from": how["from"] = v if v in pipe.FROM else "cli"
+        elif f == "--cause": how["cause"] = v
+        elif re.fullmatch(r"\d{1,16}", v): how["id"] = v
     if not rest: print(__doc__.strip(), file=sys.stderr); return 2
+    if os.environ.get("VIBEOS_AGENT") and not os.environ.get("VIBEOS_TRIGGERED"): how["from"] = "agent"
+    frm = how.setdefault("from", "cli")
+    # Who is told a run stopped: a trigger's once per kind of failure (pipe.record_run); a key's,
+    # Spotlight's, a verb's, the card's and a script's always; the window shows it in its strip,
+    # and the agent reads stderr.
+    how["tells"] = tell or frm in ("key", "spotlight", "verb", "card") or (frm == "cli" and not sys.stderr.isatty())
+    data = sys.stdin.read() if stdin else " ".join(rest[1:])
     try:
-        result = pipe.run(rest[0], " ".join(rest[1:]), bus_hands(), kept)
+        result = pipe.run(rest[0], data, bus_hands(), kept, how)
     except pipe.Stop as e:
         print(f"vibe run: {e}", file=sys.stderr)
-        code = getattr(e, "code", 1)
+        code, rec = getattr(e, "code", 1), getattr(e, "record", None)
         # A trigger's run that found nothing to run: `vibe triggers` logs it and tries again.
-        if not sys.stderr.isatty() and not (code == 3 and os.environ.get("VIBEOS_TRIGGERED")): subprocess.run(["notify-send", "Bodge stopped", str(e)[:300]], capture_output=True)
+        if getattr(e, "tell", how["tells"] and frm != "trigger"):
+            b = pipe.saved().get(rest[0]) or {}
+            head = (f"stopped at {rec['failed_title']}: " if rec.get("failed_title") else "not run: " if rec["outcome"] == "refused" else "") if rec else ""
+            hint = ["-h", f"string:x-vibeos-bodge-run:{rest[0]}/{rec['id']}"] if rec and pipe.good_name(rest[0]) else []
+            try: subprocess.run(["notify-send", *(["-a", "Bodges"] if rec else []), *hint, "Bodge stopped" + (": " + str(b.get("title") or rest[0])[:60] if rec else ""), (head + str(e))[:300]], capture_output=True)
+            except OSError: pass
         return code
     if result and sys.stdout.isatty() or not sys.stdout.isatty(): sys.stdout.write(result if result.endswith("\n") or not result else result + "\n")
+    return 0
+
+def when_words(at):
+    """As the Bodges window says it: today 09:30:02, else 3 Dec 09:30."""
+    d = datetime.fromtimestamp(at)
+    return d.strftime("today %H:%M:%S") if d.date() == datetime.now().date() else f"{d.day} {d:%b %H:%M}"
+
+def run_words(r):
+    o, err = r.get("outcome"), r.get("error") or ""
+    return {"done": "every step passed", "partly": "done, though part of it didn't apply", "unmet": "it didn't apply",
+            "failed": f"stopped at {r.get('failed_title') or '?'}: {err}", "refused": f"not run: {err}"}.get(o, ("stopped: " + err) if err else "done")
+
+def flat(t, n=100): t = re.sub(r"\s+", " ", t or "").strip(); return t if len(t) <= n else t[:n - 1] + "\u2026"
+
+def for_reader(r):
+    """A run as whoever asks may see it: the vibe agent gets what each step gave only of its own
+    runs; of the owner's, states, sizes, times and errors (a quiet step's error says nothing)."""
+    if not r or not os.environ.get("VIBEOS_AGENT") or r.get("agent"): return r
+    return dict(r, steps=[{k: v for k, v in s.items() if k != "out"} for s in r.get("steps", []) if isinstance(s, dict)])
+
+def bodge_log(rest):
+    js, n = "--json" in rest, 20
+    rest = [x for x in rest if x != "--json"]
+    if "-n" in rest:
+        i = rest.index("-n"); n = int(rest[i + 1]) if rest[i + 1:i + 2] and rest[i + 1].isdigit() else n; del rest[i:i + 2]
+    if not rest or not pipe.runs_path(rest[0]): print("vibe bodge --log NAME [RUN | -n N] [--json]", file=sys.stderr); return 2
+    name, sel = rest[0], rest[1] if len(rest) > 1 else None
+    doc = pipe.read_runs(name)
+    runs = doc["runs"] = [for_reader(r) for r in doc["runs"]]
+    if sel:
+        r = runs[int(sel) - 1] if sel.isdigit() and 0 < int(sel) <= len(runs) else next((x for x in runs if x.get("id") == sel), None)
+        if not r: print(f"{name} has no run {sel} (vibe bodge --log {name} lists them)", file=sys.stderr); return 1
+        if js: out(r); return 0
+        print(f"{when_words(r.get('at', 0))}  {r.get('ms', 0) / 1000:.1f} s  {r.get('by') or r.get('from', '')}  input: {r.get('input', '?')}  (run {r.get('id')})")
+        print("  " + run_words(r) + ("  (told)" if r.get("told") else ""))
+        for st in r.get("steps", []):
+            what = st.get("error") if st.get("state") == "failed" else st.get("out", "(not written down)" if st.get("state") == "ok" else "")
+            print(f"  {flat(st.get('title') or st.get('id'), 20):<20} {st.get('state', ''):<8} {st.get('size', ''):<12} {'%.1f s' % (st['ms'] / 1000) if 'ms' in st else '':>7}  {flat(what, 120)}")
+        if r.get("more"): print(f"  ... and {r['more']} more steps")
+        return 0
+    if js: out(doc); return 0
+    b, k = pipe.saved().get(name), pipe.kept_list()
+    bits = ["not saved now" if b is None else "kept" if pipe.matches(k.get(name), b) else "not kept"]
+    if b and b.get("when"): bits.append("by itself: " + b["when"])
+    f = doc["fail"]
+    if f: bits.append(f"failing since {when_words(f.get('since', 0))}, {f.get('count', 1)} time{'s' * (f.get('count', 1) != 1)}")
+    title = (b or {}).get("title")
+    print(f"{name}" + (f" ({title})" if title and title != name else "") + "  " + "; ".join(bits))
+    if not runs: print("  it hasn't run since the desktop started"); return 0
+    now = pipe.digest(b) if b else ""
+    for i, r in enumerate(runs[:n], 1):
+        print(f"{i:>3}  {when_words(r.get('at', 0))}  {r.get('ms', 0) / 1000:>5.1f} s  {r.get('by') or r.get('from', '')}  {flat(run_words(r), 140)}"
+              + ("  (told)" if r.get("told") else "") + ("  (before it was changed)" if now and r.get("digest") and r["digest"] != now else ""))
     return 0
 
 def bodge_cmd(rest):
@@ -375,14 +466,16 @@ def bodge_cmd(rest):
             acts = [{"stage": f"do {a['surface'].split(':', 1)[1]} {x}", "title": x, "hint": a["surface"].split(":", 1)[1], "kind": a.get("kind", "")}
                     for a in ann.values() for x in a.get("actions", []) if ":" in a.get("surface", "")]
             seen = set(); acts = [a for a in acts if not (a["stage"] in seen or seen.add(a["stage"]))]
-            out({"bodges": pipe.listing(), "catalog": [{"stage": c[0], "title": c[1], "hint": c[2]} for c in pipe.CATALOG], "actions": acts})
+            out({"bodges": [dict(b, last=for_reader(b["last"])) if b.get("last") else b for b in pipe.listing()], "catalog": [{"stage": c[0], "title": c[1], "hint": c[2]} for c in pipe.CATALOG], "actions": acts})
             return 0
         if rest[:1] == ["--keep"] and len(rest) in (2, 3):
             pipe.keep(rest[1], rest[2] if len(rest) == 3 else None); return 0
+        if rest[:1] == ["--log"]:
+            return bodge_log(rest[1:])
         if rest[:1] == ["--revert"] and len(rest) == 2:
             pipe.revert(rest[1]); return 0
         if len(rest) >= 2:
-            if not re.fullmatch(r"[\w.-]+", rest[0]): print("a bodge's name is letters, digits, . _ -", file=sys.stderr); return 1
+            if not pipe.good_name(rest[0]): print("a bodge's name is letters, digits, . _ - (ASCII, not starting with .)", file=sys.stderr); return 1
             if rest[1] == "--json":                         # the whole thing: {pipe | nodes+wires, title, on, key}; `-` reads stdin
                 body = json.loads(sys.stdin.read() if rest[2:3] in ([], ["-"]) else rest[2])
             else:
@@ -438,8 +531,88 @@ def macro_cmd(rest):
 def events_path():
     return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "vibeos", "events")
 
-def triggers_cmd():
+def trig_status():
+    try: st = json.load(open(os.path.join(os.path.dirname(events_path()), "triggers.json"), encoding="utf-8"))
+    except (OSError, ValueError): return None
+    return st if isinstance(st, dict) else None
+
+def daemon_line(st):
+    if not st: return "the trigger daemon: not running (it hasn't started since you logged in)"
+    now, beat, pid = time.time(), st.get("beat") or 0, st.get("pid")
+    try: os.kill(int(pid), 0); there = True
+    except PermissionError: there = True
+    except (OSError, TypeError, ValueError): there = False
+    if there and now - beat < 90:
+        return f"the trigger daemon: running (pid {pid}, since {when_words(st.get('started') or beat)}, last heard {int(now - beat)} s ago)"
+    return f"the trigger daemon: not running (last heard {when_words(beat)}); restart the shell: Super+Ctrl+Shift+R"
+
+def last_words(l):
+    if not l: return ""
+    return when_words(l.get("at") or 0) + " " + ("ran" if l.get("what") == "fired" else "didn't run: " + (l.get("say") or l.get("why") or "")) + (f" ({l['cause']})" if l.get("cause") else "")
+
+ENDED = {"done": "every step passed", "partly": "done, though part of it didn't apply", "unmet": "it didn't apply", "failed": "stopped (failed)", "refused": "not run (refused)"}
+
+def triggers_status(rest):
+    st = trig_status()
+    if "--json" in rest: out(st); return 0
+    print(daemon_line(st))
+    bs = (st or {}).get("bodges") or {}
+    on = {n: b for n, b in bs.items() if b.get("state") == "listening"}
+    off = {n: b for n, b in bs.items() if b.get("state") != "listening"}
+    if on: print("listening:")
+    for n, b in sorted(on.items()):
+        e = b.get("ended") or {}
+        last = last_words(b.get("last")) + (f" -> {ENDED.get(e.get('outcome'), 'not run (exit %s)' % e.get('rc'))}" if e and (b.get("last") or {}).get("run") == e.get("run") else "")
+        print(f"  {n:<18} {b.get('when', ''):<26} " + (f"next {when_words(b['next'])}  " if b.get("next") else "") + (f"last: {last}" if last else "not set off yet"))
+    if off: print("not run by itself:")
+    for n, b in sorted(off.items()): print(f"  {n:<18} {b.get('when', ''):<26} {b.get('say', b.get('state', ''))}")
+    if st and not bs: print("no saved bodge has a `when`")
+    return 0
+
+def triggers_log(rest):
+    js, n, name = "--json" in rest, 50, None
+    rest = [x for x in rest if x != "--json"]
+    if "-n" in rest:
+        i = rest.index("-n"); n = int(rest[i + 1]) if rest[i + 1:i + 2] and rest[i + 1].isdigit() else n; del rest[i:i + 2]
+    if rest: name = rest[0]
+    p, lines = os.path.join(os.path.dirname(events_path()), "triggers.jsonl"), []
+    for f in (p + ".1", p):
+        try: lines += [json.loads(l) for l in open(f, encoding="utf-8", errors="replace") if l.strip().startswith("{")]
+        except (OSError, ValueError): pass
+    lines = [l for l in lines if isinstance(l, dict) and (l.get("name") == name if name else True)]
+    # A run's end goes with its start; a reason counted instead of written goes with the line it repeats.
+    ends = {l.get("run"): l for l in lines if l.get("what") == "ended" and l.get("run")}
+    starts = {l.get("run") for l in lines if l.get("what") == "fired"}
+    shown, prev = [], {}
+    for l in lines:
+        if l.get("repeats") and l.get("name") in prev: prev[l["name"]]["times"] = prev[l["name"]].get("times", 1) + l["repeats"]
+        if l.get("what") == "ended" and l.get("run") in starts: continue
+        l = dict(l); l.pop("repeats", None)
+        if l.get("what") == "fired" and l.get("run") in ends: l["ended"] = {k: ends[l["run"]].get(k) for k in ("at", "rc", "outcome", "secs")}
+        shown.append(l); prev[l.get("name")] = l
+    shown = shown[-n:]
+    if js: out(shown); return 0
+    print(daemon_line(trig_status()))
+    for l in shown:
+        w, at = l.get("what"), when_words(l.get("at") or 0)
+        c = f" ({l['cause']})" if l.get("cause") else ""
+        if w == "daemon": print(f"{at}  {l.get('say') or 'the trigger daemon ' + str(l.get('why'))}"); continue
+        if w == "fired":
+            e = l.get("ended")
+            text = "ran" + c + (" as the agent's" if l.get("agent") else "") + (f" -> {ENDED.get(e.get('outcome'), 'not run (exit %s)' % e.get('rc'))}, {e.get('secs')} s" if e else "")
+        elif w == "ended": text = f"a run ended: {ENDED.get(l.get('outcome'), 'exit %s' % l.get('rc'))}"
+        else: text = "didn't run: " + str(l.get("say") or l.get("why")) + c
+        print(f"{at}  {str(l.get('name')):<18} {text}" + (f"  ({l['times']} times)" if l.get("times", 1) > 1 else ""))
+    if not shown: print("nothing in the journal" + (f" for {name}" if name else "") + " yet")
+    return 0
+
+def triggers_cmd(rest):
     """The daemon behind a bodge's `when` (plumb/triggers.py); compositor/restart-shell.sh starts it."""
+    if rest[:1] == ["--status"]: return triggers_status(rest[1:])
+    if rest[:1] == ["--log"]: return triggers_log(rest[1:])
+    if rest: print(__doc__.strip(), file=sys.stderr); return 2
+    if os.environ.get("VIBEOS_AGENT"):
+        print("vibe triggers: the daemon is the shell's to start (compositor/restart-shell.sh); `vibe triggers --status` says whether it runs", file=sys.stderr); return 1
     import fcntl, triggers
     lock = open(os.path.join(os.path.dirname(events_path()), "triggers.lock"), "w")
     for attempt in range(20):                # the one before us may still be on its way out
@@ -573,7 +746,7 @@ def main():
         with open(events_path(), "a") as f: f.write(json.dumps(e) + "\n")
         return 0
     if cmd == "triggers":
-        return triggers_cmd()
+        return triggers_cmd(rest)
     if cmd == "macro":
         return macro_cmd(rest)
     if cmd == "private":

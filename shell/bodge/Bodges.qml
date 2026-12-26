@@ -33,7 +33,8 @@ LazyLoader {
     readonly property var cur: BodgeState.cur
     readonly property var ids: Object.keys(BodgeState.g.nodes)
     readonly property var sources: ids.filter(i => !BodgeState.g.wires.some(w => w[1] === i))
-    readonly property var steps: { const m = {}; for (const s of (cur && cur.last ? cur.last.steps : [])) m[s.id] = s; return m; }
+    readonly property var shown: BodgeState.shown   // the run the strip shows: the last, or one chosen with [ and ]
+    readonly property var steps: { const m = {}; for (const s of (shown && shown.steps ? shown.steps : [])) m[s.id] = s; return m; }
     readonly property var node: BodgeState.g.nodes[BodgeState.sel] || null
     readonly property color faint: Qt.alpha(Theme.text, 0.62)
 
@@ -87,10 +88,6 @@ LazyLoader {
       const p = at(w[1]), ins = BodgeState.g.wires.filter(x => x[1] === w[1]);
       if (ins.length < 2 || !ins.some(x => x[2])) return Qt.point(p.x, p.y + nh / 2);
       return Qt.point(p.x, p.y + nh * (ins.findIndex(x => x[0] === w[0]) + 1) / (ins.length + 1));
-    }
-    function when(at: int): string {
-      const d = new Date(at * 1000);
-      return (d.toDateString() === new Date().toDateString() ? "today " : Qt.formatDate(d, "d MMM ")) + Qt.formatTime(d, "HH:mm");
     }
 
     component Label: Text { color: Theme.text; font { family: Theme.uiFont; pixelSize: Theme.fontSize } }
@@ -189,6 +186,8 @@ LazyLoader {
           else if (k === "K" && win.cur && !win.cur.kept) S.keepIt(S.name);
           else if (k === "D" && S.name) S.remove(S.name);
           else if (k === " ") tell.forceActiveFocus();
+          else if (k === "[") S.stepRun(1);
+          else if (k === "]") S.stepRun(-1);
           else e.accepted = false;
         }
       }
@@ -216,13 +215,15 @@ LazyLoader {
                   width: parent.width; height: 27; radius: 8
                   color: on ? Qt.alpha(Theme.accent, 0.2) : ih.hovered ? Qt.alpha(Theme.text, 0.07) : "transparent"
                   Label {
+                    id: lbl
                     x: 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - tag.width - 26; elide: Text.ElideRight
                     text: modelData.title; font.weight: parent.on ? Font.DemiBold : Font.Normal
                   }
                   Small {
                     id: tag; anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                    text: modelData.broken ? "broken" : !modelData.kept ? "not kept" : win.triggerText(modelData)
-                    color: modelData.broken || !modelData.kept ? Theme.accent : win.faint
+                    width: Math.min(implicitWidth, parent.width - 30 - Math.min(lbl.implicitWidth, parent.width * 0.6)); elide: Text.ElideRight   // the name keeps its room
+                    text: modelData.broken ? "broken" : !modelData.kept ? "not kept" : modelData.failing ? "failing" : win.triggerText(modelData)
+                    color: modelData.broken || !modelData.kept || modelData.failing ? Theme.accent : win.faint
                   }
                   HoverHandler { id: ih }
                   TapHandler { onTapped: { BodgeState.show(modelData.name); keys.forceActiveFocus(); } }
@@ -260,6 +261,9 @@ LazyLoader {
           Field { label: "Offer it for"; hint: "url, file, text, any..."; value: win.cur ? win.cur.on : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("on", t) }
           Small { width: parent.width; wrapMode: Text.Wrap; text: "Offered for a kind of thing, it shows among that thing's actions (Super E, Spotlight) and starts with it as its input." }
           Field { label: "By itself"; hint: "every 30m, at 9:00 weekdays..."; value: win.cur ? win.cur.when : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("when", t) }
+          Small { visible: !!win.cur && !!win.cur.when; width: parent.width; wrapMode: Text.Wrap; topPadding: -6
+                  text: BodgeState.triggerNote(win.cur)
+                  color: BodgeState.triggerState(win.cur).bad ? Theme.urgent : Theme.text }
           Small { width: parent.width; wrapMode: Text.Wrap; text: "Also: file ~/Downloads/*.pdf (one appears), app obsidian (it opens), copy (something new is copied), verb later (after Save for later). An Only if step narrows it." }
           Column { width: parent.width; spacing: 4
             Head { text: "As text" }
@@ -332,7 +336,7 @@ LazyLoader {
             readonly property var st: win.steps[BodgeState.sel] || null
             visible: !!st
             width: parent.width; spacing: 4
-            Head { text: "Last time" }
+            Head { text: BodgeState.shownIndex > 0 ? "That run" : "Last time" }
             Small { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 9; elide: Text.ElideRight
                     color: parent.st && parent.st.state === "failed" ? Theme.urgent : Theme.text
                     text: !parent.st ? "" : parent.st.state === "failed" ? parent.st.error : parent.st.state === "skipped" ? "Not reached"
@@ -426,6 +430,13 @@ LazyLoader {
             Column { x: 11; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 22; spacing: 1
               Label { text: "Starts"; color: Theme.accent; font.weight: Font.DemiBold }
               Small { width: parent.width; elide: Text.ElideRight; text: win.triggerText(win.cur) } }
+            // Whether it is listening, when it runs by itself.
+            Rectangle {
+              readonly property var t: win.cur ? BodgeState.trigOf(win.cur.name) : null
+              visible: !!win.cur && !!win.cur.when
+              x: parent.width - 14; y: 8; width: 6; height: 6; radius: 3
+              color: !win.cur || !win.cur.kept || !BodgeState.trigAlive || (t && t.state !== "listening") ? Theme.urgent : Theme.accent
+            }
             TapHandler { onTapped: { BodgeState.sel = "@"; keys.forceActiveFocus(); } }
           }
           Repeater {
@@ -548,43 +559,79 @@ LazyLoader {
           }
         }
 
-        // --- what the last run gave ---
+        // --- what a run gave: the last, or an older one ([ and ]) ---
         Rectangle {
           id: runs
+          readonly property var r: win.shown
+          readonly property string outcome: BodgeState.outcomeOf(r)
+          readonly property bool stale: !!r && !!r.digest && !!win.cur && !!win.cur.digest && r.digest !== win.cur.digest
           anchors { left: parent.left; right: parent.right; bottom: tellBox.top }
           height: 34 + Math.max(1, Math.min(rows.count, 6)) * 21 + 6
           color: Theme.mantle
           Rectangle { width: parent.width; height: 1; color: Qt.alpha(Theme.text, 0.1) }
+          Label {
+            id: runHead; x: 14; y: 9
+            text: BodgeState.error && !BodgeState.busy ? "Not done" : BodgeState.shownIndex > 0 ? "Run " + (BodgeState.shownIndex + 1) + " of " + BodgeState.runs.length : "Last run"
+            font.weight: Font.DemiBold
+          }
+          Small {
+            anchors { left: runHead.right; leftMargin: 10; right: parent.right; rightMargin: history.visible ? history.width + 30 : 14; baseline: runHead.baseline }
+            elide: Text.ElideRight
+            color: BodgeState.error || runs.outcome === "failed" || runs.outcome === "refused" ? Theme.urgent : win.faint
+            text: BodgeState.busy ? "running..." : BodgeState.error ? BodgeState.error
+                  : !runs.r ? "It hasn't run since the desktop started"
+                  : BodgeState.runText(runs.r) + (runs.stale ? " (before the bodge was changed)" : "")
+          }
+          // A mark for each run kept, oldest on the left; the one shown is underlined.
           Row {
-            x: 14; y: 9; spacing: 10
-            Label { text: BodgeState.error && !BodgeState.busy ? "Not done" : "Last run"; font.weight: Font.DemiBold }
-            Small {
-              anchors.baseline: parent.children[0].baseline
-              color: BodgeState.error || (win.cur && win.cur.last && !win.cur.last.ok) ? Theme.urgent : win.faint
-              text: BodgeState.busy ? "running..." : BodgeState.error ? BodgeState.error
-                    : !win.cur || !win.cur.last ? "It hasn't run since the desktop started"
-                    : win.when(win.cur.last.at) + ", " + (win.cur.last.ms / 1000).toFixed(1) + " s, " + (!win.cur.last.ok ? "stopped: " + win.cur.last.error
-                                                                 : win.cur.last.steps.every(s => s.state !== "ok") ? "it didn't apply"
-                                                                 : win.cur.last.steps.some(s => s.state === "unmet") ? "done, though part of it didn't apply" : "every step passed")
+            id: history
+            anchors { right: parent.right; rightMargin: 14 }
+            y: 9; height: 17; spacing: 14
+            visible: BodgeState.runs.length > 1
+            Row {
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: 2
+              Repeater {
+                model: BodgeState.runs.slice(0, 22).reverse()
+                Item {
+                  required property var modelData
+                  readonly property string o: BodgeState.outcomeOf(modelData)
+                  readonly property bool on: !!win.shown && modelData.id === win.shown.id   // modelData is a copy
+                  width: 4; height: 15
+                  Rectangle {
+                    width: 4; height: 10; radius: 1.5
+                    color: parent.o === "failed" || parent.o === "refused" ? Theme.urgent : parent.o === "unmet" ? Qt.alpha(Theme.text, 0.25) : Qt.alpha(Theme.text, 0.55)
+                    opacity: parent.on || th.hovered ? 1 : 0.8
+                  }
+                  Rectangle { visible: parent.on; y: 13; width: 4; height: 2; radius: 1; color: Theme.accent }
+                  HoverHandler { id: th }
+                  TapHandler { onTapped: { BodgeState.runAt = BodgeState.runs.findIndex(r => r.id === modelData.id) > 0 ? modelData.id : ""; keys.forceActiveFocus(); } }
+                }
+              }
             }
+            Row { anchors.verticalCenter: parent.verticalCenter; spacing: 5; Key { k: "[" } Small { text: "older" } }
+            Row { anchors.verticalCenter: parent.verticalCenter; spacing: 5; Key { k: "]" } Small { text: "newer" } }
           }
           Column {
             y: 32; width: parent.width
             Repeater {
               id: rows
-              model: win.cur && win.cur.last ? win.cur.last.steps.filter(s => BodgeState.g.nodes[s.id]).slice(0, 6) : []
+              model: runs.r && runs.r.steps ? runs.r.steps.slice(0, 6) : []
               Rectangle {
                 required property var modelData
+                readonly property var n: BodgeState.g.nodes[modelData.id] || null
                 width: parent.width; height: 21
-                color: modelData.id === BodgeState.sel ? Qt.alpha(Theme.accent, 0.13) : "transparent"
-                Label { x: 14; width: 150; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: BodgeState.g.nodes[modelData.id].title || ""
-                        font.weight: modelData.id === BodgeState.sel ? Font.DemiBold : Font.Normal }
+                color: n && modelData.id === BodgeState.sel ? Qt.alpha(Theme.accent, 0.13) : "transparent"
+                Label { x: 14; width: 150; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                        text: parent.n ? parent.n.title || "" : (modelData.title || modelData.id) + " (gone)"
+                        color: parent.n ? Theme.text : win.faint
+                        font.weight: parent.n && modelData.id === BodgeState.sel ? Font.DemiBold : Font.Normal }
                 Small { x: 174; width: 100; anchors.verticalCenter: parent.verticalCenter; color: modelData.state === "failed" ? Theme.urgent : Theme.subtext
-                        text: modelData.state === "ok" ? modelData.size : modelData.state === "unmet" ? "didn't apply" : modelData.state }
+                        text: modelData.state === "ok" ? modelData.size || "" : modelData.state === "unmet" ? "didn't apply" : modelData.state }
                 Small { x: 284; width: parent.width - 284 - 70; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
-                        text: (modelData.state === "failed" ? modelData.error : modelData.out !== undefined ? modelData.out : modelData.state === "ok" ? "not kept" : "").replace(/\s+/g, " ") }
+                        text: (modelData.state === "failed" ? modelData.error || "" : modelData.out !== undefined ? modelData.out : modelData.state === "ok" ? "not kept" : "").replace(/\s+/g, " ") }
                 Small { anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } text: modelData.ms !== undefined ? (modelData.ms / 1000).toFixed(1) + " s" : "" }
-                TapHandler { onTapped: BodgeState.sel = modelData.id }
+                TapHandler { onTapped: if (parent.n) BodgeState.sel = modelData.id }
               }
             }
           }

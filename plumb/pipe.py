@@ -67,10 +67,16 @@ agent changes a bodge that was there, the body before is kept beside it
 (`previous`, one level) and `vibe bodge --revert NAME` puts it back.
 
 Each run of a saved bodge leaves what every step gave in
-$XDG_RUNTIME_DIR/vibeos/bodge-runs/NAME.json (memory only; nothing a chat app
-said is put there, only its size).
+$XDG_RUNTIME_DIR/vibeos/bodge-runs/NAME.json (memory only): the last 20 runs, newest
+first, with where each came from (`vibe run --from`) and how it ended, and the newest
+that worked and the newest that failed even when older. Only the size is put there, nor
+does it go into an error or a notification, of: what a chat app said; what a `selection` or
+`clipboard` step took while a private window or a chat app was in front; what a password
+manager marked secret; the bodge's own input when it came from a verb, a key, Spotlight or a
+trigger while a private window or a chat app was in front; and anything made from these.
+`vibe bodge --log NAME` reads it (under the agent: sizes only, but for the agent's own runs).
 """
-import hashlib, json, os, re, shlex, shutil, subprocess, sys, time, types, uuid
+import fcntl, hashlib, json, os, re, shlex, shutil, subprocess, sys, time, types, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plumb
 
@@ -316,6 +322,97 @@ def runs_dir():
     d = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "vibeos", "bodge-runs")
     os.makedirs(d, mode=0o700, exist_ok=True)
     return d
+
+# --- the record of runs -------------------------------------------------------
+RUNS_KEEP, RUNS_CAP, STEPS_CAP = 20, 160_000, 40
+FROM = ("window", "card", "spotlight", "key", "verb", "trigger", "cli", "agent")
+
+def good_name(name):
+    """What a bodge may be called: ASCII letters, digits, . _ - and not starting with a dot, so it
+    can't reach outside bodge-runs/ and the shell's own regex (Notifications.qml) agrees."""
+    return isinstance(name, str) and bool(re.fullmatch(r"[\w.-]+", name, re.ASCII)) and not name.startswith(".")
+
+def runs_path(name):
+    return os.path.join(runs_dir(), name + ".json") if good_name(name) else None
+
+_ids = [0]
+def new_run_id(t=None):
+    """Milliseconds and two digits of the pid (two processes can start a run in one millisecond),
+    never the same twice in one process; record_run moves a clash aside rather than lose one."""
+    _ids[0] = max(int((time.time() if t is None else t) * 1000) * 100 + os.getpid() % 100, _ids[0] + 100)
+    return str(_ids[0])
+
+def outcome(steps, err):
+    """As the Bodges window words it (Bodges.qml)."""
+    return "failed" if err else "unmet" if all(s.get("state") != "ok" for s in steps) else "partly" if any(s.get("state") == "unmet" for s in steps) else "done"
+
+def read_runs(name):
+    """{v: 2, name, runs (newest first), fail}; a file of the first kind (one run) is read as one."""
+    empty, p = {"v": 2, "name": name, "runs": [], "fail": None}, runs_path(name)
+    try: r = json.load(open(p, encoding="utf-8")) if p else None
+    except (OSError, ValueError): r = None
+    if not isinstance(r, dict): return empty
+    if isinstance(r.get("runs"), list):
+        return dict(empty, runs=[x for x in r["runs"] if isinstance(x, dict)], fail=r.get("fail") if isinstance(r.get("fail"), dict) else None)
+    if isinstance(r.get("steps"), list):
+        at = r.get("at") if isinstance(r.get("at"), int) else 0
+        return dict(empty, runs=[dict(r, id=str(at * 1000), **{"from": "unknown", "outcome": outcome(r["steps"], r.get("error"))})])
+    return empty
+
+def fail_sig(rec):
+    """The same failure again: the bodge as it is, stopping at the same step (not the error's
+    words, which carry inputs, paths and ids that differ every time)."""
+    return hashlib.sha256(f"{rec.get('digest')}|{rec.get('failed_at')}".encode()).hexdigest()[:16]
+
+def by_words(frm, cause, b=None):
+    """Where a run came from, for people."""
+    if frm == "key": return "key " + (cause or (b or {}).get("key") or "?")
+    if frm == "verb": return "as a verb" + (f" for a {cause}" if cause else "")
+    if frm == "trigger": return "by itself" + (f": {cause}" if cause else "")
+    return {"window": "from the window", "card": "from vibe's card", "spotlight": "from Spotlight", "cli": "from the command line", "agent": "by vibe"}.get(frm, "")
+
+def prune(runs):
+    """The newest RUNS_KEEP, and the newest that worked and the newest that failed (pinned), in
+    RUNS_CAP bytes: the oldest unpinned go first, the newest never."""
+    pin = {id(next((r for r in runs if r.get("outcome") in o), None)) for o in (("done", "partly"), ("failed",))}
+    keep = [r for n, r in enumerate(runs) if n < RUNS_KEEP or id(r) in pin]
+    while len(keep) > 1 and len(json.dumps(keep, ensure_ascii=False).encode()) > RUNS_CAP - 400:
+        drop = [r for r in keep[1:] if id(r) not in pin] or keep[1:]
+        keep.remove(drop[-1])
+    return keep
+
+def record_run(name, rec, tells=False):
+    """Add a run to its bodge's record (under a lock: two runs may end together); whether to
+    tell the owner it failed. From a trigger: once per step it stops at, until a run gets
+    somewhere (`unmet` doesn't count: an `only` let it go) or the bodge changes;
+    otherwise (`tells`) every failure. Other sources leave the memory of failures alone."""
+    p = runs_path(name)
+    if not p: return False
+    with os.fdopen(os.open(p[:-5] + ".lock", os.O_WRONLY | os.O_CREAT, 0o600), "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        doc, tell, o = read_runs(name), False, rec["outcome"]
+        if o in ("done", "partly"): doc["fail"] = None
+        elif o == "unmet": pass
+        elif rec.get("from") == "trigger":
+            sig, f = fail_sig(rec), doc["fail"]
+            if not f or f.get("sig") != sig: doc["fail"], tell = {"sig": sig, "since": rec["at"], "count": 1, "told": rec["id"]}, True
+            else: f["count"] = f.get("count", 1) + 1
+        else: tell = tells
+        rec["told"] = tell
+        while any(r.get("id") == rec["id"] for r in doc["runs"]): rec["id"] = str(int(rec["id"]) + 1)
+        doc["runs"] = prune([rec] + doc["runs"])
+        fd = os.open(p + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(doc, f, ensure_ascii=False)
+        os.replace(p + ".tmp", p)
+    return tell
+
+def secret_types(types):
+    """A password manager's mark on what it copied (KeePassXC: x-kde-passwordManagerHint)."""
+    return bool(re.search(r"passwordmanagerhint", types, re.I))
+
+def clip_types():
+    try: return subprocess.run(["wl-paste", "-l"], capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError): return ""
 
 def path(p):
     return os.path.expanduser(p.replace("{date}", time.strftime("%Y-%m-%d")).replace("{time}", time.strftime("%H%M%S")))
@@ -567,54 +664,80 @@ def from_recording(text):
     return stages
 
 # --- running ------------------------------------------------------------------
-def run(pipe, data="", bus=None, kept=False):
+def run(pipe, data="", bus=None, kept=False, how=None):
     """Run a pipe (or a saved bodge's name). Returns its last output. `kept`: only a saved
-    bodge the owner has kept, as it is saved now (what keys, verbs and triggers run)."""
-    d = saved()
+    bodge the owner has kept, as it is saved now (what keys, verbs and triggers run). `how`:
+    {from, cause, id, tells} for the record (`vibe run --from`). A Stop raised carries the
+    record (`.record`) and whether to tell the owner (`.tell`)."""
+    how, d, t0 = how or {}, saved(), time.time()
     name = pipe if pipe in d else None
+    frm = how.get("from") if how.get("from") in FROM else "cli"
+    cause = re.sub(r"[\x00-\x1f\x7f]+", " ", str(how.get("cause") or ""))[:120]
+    rec = {"id": str(how.get("id") or new_run_id(t0)), "at": int(t0), "ms": 0, "from": frm, "cause": cause, "by": by_words(frm, cause, d.get(name)),
+           "agent": bool(os.environ.get("VIBEOS_AGENT")), "digest": digest(d[name]) if name else "", "input": size(data or ""),
+           "outcome": "refused", "ok": False, "error": None, "steps": [], "more": 0}
+    def stop(e):
+        if name:
+            rec.update(ok=False, error=str(e)[:300], outcome="refused", ms=round((time.time() - t0) * 1000))
+            e.tell = record_run(name, rec, how.get("tells", False))
+        e.record = rec if name else None
+        return e
     if kept and not name: raise Refused(f"no bodge named {pipe}", 3)
-    if kept and not is_kept(name, d[name]): raise Refused(f"{name} isn't kept as it is now: open Bodges (Super+B) to look and keep it", 4)
+    if kept and not is_kept(name, d[name]): raise stop(Refused(f"{name} isn't kept as it is now: open Bodges (Super+B) to look and keep it", 4))
     try:
         g = graph(d[name] if name else {"pipe": pipe})
         seq, into = order(g)
-    except Stop: raise
-    except Exception as e: raise Stop(f"{name or 'it'} doesn't hold together: {e}")
-    outs, quiet, gone, steps, err, t0 = {}, set(), set(), [], None, time.time()
+    except Stop as e: raise stop(e)
+    except Exception as e: raise stop(Stop(f"{name or 'it'} doesn't hold together: {e}"))
+    outs, quiet, gone, steps, err = {}, set(), set(), [], None
+    # Text taken while a private window or a chat app is in front is the owner's alone: the
+    # selection, the clipboard, and the input a verb, key, Spotlight or a trigger brought.
+    private_front = getattr(bus, "private_front", None) or (lambda: False)
+    sensitive = lambda: private_front() or (bool(bus) and chatty(bus.front()))
+    input_quiet = bool(data) and frm in ("verb", "key", "spotlight", "trigger") and sensitive()
     for i in seq:
         s = g["nodes"][i]["stage"]
+        try: title = describe(s)["title"]
+        except Exception: title = head_of(s)
         wired = [w for w in g["wires"] if w[1] == i]
         # After a failure nothing more runs; past an `only` that didn't hold, nothing that hangs on it alone.
-        if err or (wired and all(w[0] in gone for w in wired)): gone.add(i); steps.append({"id": i, "state": "skipped"}); continue
+        if err or (wired and all(w[0] in gone for w in wired)): gone.add(i); steps.append({"id": i, "title": title, "state": "skipped"}); continue
         src = [outs[w[0]] for w in wired if len(w) == 2 and w[0] in outs]
         named = {w[2]: outs.get(w[0], "") for w in wired if len(w) > 2}
         given = (data or "") if not wired else "" if not src else src[0] if len(src) == 1 else "\n".join(x.rstrip("\n") for x in src)
-        # What a chat app said is never written down, nor anything made from it, errors included.
-        w = s.split()
-        if any(a in quiet for a in into[i]) or (w[0] in ("do", "eval") and len(w) > 1 and (chat_host(w[1]) or (bus and bus.kind(w[1]) == "chat"))): quiet.add(i)
+        # What a chat app said is never written down, nor what was taken while a private window
+        # was in front, nor a password manager's secret, nor anything made from them, errors included.
+        w = s.split() or [""]
+        if any(a in quiet for a in into[i]) or (input_quiet and not wired) or (w[0] in ("do", "eval") and len(w) > 1 and (chat_host(w[1]) or (bus and bus.kind(w[1]) == "chat"))) \
+           or (w[0] in ("selection", "clipboard") and (sensitive() or (w[0] == "clipboard" and secret_types(clip_types())))): quiet.add(i)
         t = time.time()
         try:
             check(s); outs[i] = stage(s, given, bus, named)
         except Skip:
-            gone.add(i); steps.append({"id": i, "state": "unmet", "ms": round((time.time() - t) * 1000)}); continue
+            gone.add(i); steps.append({"id": i, "title": title, "state": "unmet", "ms": round((time.time() - t) * 1000)}); continue
         except Stop as e: err = str(e)
         except Exception as e: err = f"{head_of(s)}: {e}"
-        if err and i in quiet: err = f"{head_of(s)} failed (on what a chat app gave, so what it said isn't shown)"
-        step = {"id": i, "state": "failed" if err else "ok", "ms": round((time.time() - t) * 1000)}
-        if err: step["error"] = err
+        if err and i in quiet: err = f"{head_of(s)} failed (on text that isn't written down: a chat app's, a private window's or a secret)"
+        step = {"id": i, "title": title, "state": "failed" if err else "ok", "ms": round((time.time() - t) * 1000)}
+        if err: step["error"] = err = err[:300]; rec.update(failed_at=i, failed_title=title)
         else:
             step["size"] = size(outs[i])
             if i not in quiet: step["out"] = outs[i].strip()[:240]
         steps.append(step)
-    if name:
-        json.dump({"at": int(t0), "ms": round((time.time() - t0) * 1000), "ok": not err, "error": err, "steps": steps},
-                  open(os.path.join(runs_dir(), name + ".json"), "w"), ensure_ascii=False)
-    if err: raise Stop(err)
+    if len(steps) > STEPS_CAP:          # the failed step stays in
+        f = [x for x in steps[STEPS_CAP - 1:] if x["state"] == "failed"]
+        rec["more"], steps = len(steps) - STEPS_CAP, steps[:STEPS_CAP - 1] + (f[:1] or steps[STEPS_CAP - 1:STEPS_CAP])
+    rec.update(steps=steps, ok=not err, error=err, outcome=outcome(steps, err), ms=round((time.time() - t0) * 1000))
+    if err:
+        e = Stop(err); e.record = rec if name else None
+        if name: e.tell = record_run(name, rec, how.get("tells", False))      # a pipe without a name: bin/vibe decides
+        raise e
+    if name: record_run(name, rec)
     ends = [i for i in seq if i in outs and not any(w[0] == i for w in g["wires"])]
     return outs[ends[-1]] if ends else ""
 
 def last_run(name):
-    try: return json.load(open(os.path.join(runs_dir(), name + ".json")))
-    except (OSError, ValueError): return None
+    return (read_runs(name)["runs"] or [None])[0]
 
 def write(d):
     """`d` (cleaned bodges) to the file, keeping what is there that this code doesn't take for a
@@ -701,11 +824,12 @@ def listing():
     out = []
     for n, b in sorted(saved().items(), key=lambda kv: (bool(kv[1].get("macro")), str(kv[1].get("title") or kv[0]).lower())):
         try:
-            g = graph(b); order(g)
+            g, r = graph(b), read_runs(n); order(g)
             for node in g["nodes"].values(): node.update(describe(node["stage"]))
             out.append({"name": n, "title": b.get("title") or n, "on": b.get("on", ""), "key": b.get("key", ""), "when": b.get("when", ""), "macro": bool(b.get("macro")),
                         "kept": matches(k.get(n), b), "digest": digest(b), "previous": isinstance(b.get("previous"), dict),
-                        "pipe": as_pipe(g), "graph": g, "last": last_run(n)})
+                        "pipe": as_pipe(g), "graph": g, "last": (r["runs"] or [None])[0], "runs": len(r["runs"]),
+                        "failing": {"since": r["fail"].get("since"), "count": r["fail"].get("count")} if r["fail"] else None})
         except Exception as e:
             out.append({"name": n, "title": b.get("title") or n, "broken": str(e), "graph": {"nodes": {}, "wires": []}})
     return out
@@ -720,8 +844,8 @@ def write_keys(d):
     vibe = os.path.join(plumb.REPO, "bin", "vibe")
     lines = ["-- Written by `vibe bodge` from bodges.json: don't edit."]
     for name, b in sorted(live(d).items()):          # not the owner's yet: no key
-        if isinstance(b.get("key"), str) and re.fullmatch(r"[A-Za-z0-9 +_]+", b["key"]) and re.fullmatch(r"[\w.-]+", name):
-            lines.append(f'hl.bind("{b["key"]}", hl.dsp.exec_cmd("{vibe} run --kept {name}"))')
+        if isinstance(b.get("key"), str) and re.fullmatch(r"[A-Za-z0-9 +_]+", b["key"]) and good_name(name):
+            lines.append(f'hl.bind("{b["key"]}", hl.dsp.exec_cmd("{vibe} run --kept --from key {name}"))')
     f, text = keys_path(), "\n".join(lines) + "\n"
     old = os.path.join(os.path.dirname(own_path()), "bodge-keys.lua")      # where it was written before
     try:

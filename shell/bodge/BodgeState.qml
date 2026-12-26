@@ -35,12 +35,13 @@ Singleton {
   property var undo: []                     // earlier bodies of this bodge, as JSON
   property string error: ""
 
-  onOpenChanged: { mode = ""; if (open) refresh(); }
+  onOpenChanged: { mode = ""; if (open) { refresh(); now = Date.now(); runsFile.reload(); trigFile.reload(); } }
   Component.onCompleted: refresh()
   onCurChanged: load()
   function load(): void {
     g = cur ? JSON.parse(JSON.stringify(cur.graph)) : { nodes: {}, wires: [] };
     if (sel !== "@" && !g.nodes[sel]) sel = "@";
+    aim();
   }
   // How a bodge starts, in a few words.
   function triggerText(b): string {
@@ -49,7 +50,7 @@ Singleton {
                (b.when || "").replace(/^verb (\w+)$/, "after the verb $1").replace(/^file /, "when a file appears: ").replace(/^app (.+)$/, "when $1 opens").replace(/^copy$/, "when something is copied"), b.on ? "on " + (b.on === "any" ? "anything" : "a " + b.on) : ""].filter(x => x);
     return t.length ? t.join(", ") : "by name";
   }
-  function show(n: string): void { if (n !== name) { undo = []; sel = "@"; } name = n; open = true; }
+  function show(n: string): void { if (n !== name) { undo = []; sel = "@"; runAt = ""; } name = n; open = true; }
   function refresh(): void { lister.running = false; lister.running = true; }
   Process {
     id: lister
@@ -70,6 +71,116 @@ Singleton {
     onFileChanged: root.refresh()            // also while shut: the HUD shows a card for one the agent made
   }
 
+  // --- what its runs gave, and why it did or didn't run by itself ---
+  // bodge-runs/NAME.json (plumb/pipe.py: the last 20 runs, newest first; a v1
+  // file is one run) and triggers.json (plumb/triggers.py's status, rewritten
+  // at least every 30 s while it lives). Quickshell's watch misses files that
+  // are replaced, so while the window is open both are read again every 2 s.
+  property var runs: []
+  property string runAt: ""                 // the run shown, by id; "" is the newest
+  readonly property var shown: runs.find(r => r.id && r.id === runAt) || runs[0] || (cur && cur.last) || null
+  readonly property int shownIndex: Math.max(0, runs.indexOf(shown))
+  property var trig: ({})
+  property real now: Date.now()
+  readonly property bool trigAlive: !!trig.pid && now / 1000 - (trig.beat || 0) < 90
+  function trigOf(n: string): var { return (trig.bodges || {})[n] || null; }
+  property string pendingRun: ""            // openRun: choose the step it stopped at once that run is in
+  FileView {
+    id: runsFile
+    property string seen: ""
+    path: /^[A-Za-z0-9_.-]+$/.test(root.name) && root.name[0] !== "." ? root.runDir + "/bodge-runs/" + root.name + ".json" : ""
+    watchChanges: true; printErrors: false
+    onPathChanged: { seen = ""; if (root.runs.length) root.runs = []; }
+    onFileChanged: reload()
+    onLoadFailed: { seen = ""; if (root.runs.length) root.runs = []; root.forget(); }
+    onLoaded: {
+      const t = text();
+      if (t === seen) return;               // the 2 s reread: nothing new
+      seen = t;
+      let r = null;
+      try { r = JSON.parse(t); } catch (e) { return; }
+      root.runs = r && Array.isArray(r.runs) ? r.runs : r && Array.isArray(r.steps) ? [r] : [];
+      root.aim(); root.settle(); root.forget();
+    }
+  }
+  FileView {
+    id: trigFile
+    property string seen: ""
+    path: root.runDir + "/triggers.json"
+    watchChanges: true; printErrors: false
+    onFileChanged: reload()
+    onLoadFailed: { seen = ""; if (Object.keys(root.trig).length) root.trig = {}; }
+    onLoaded: {
+      const t = text();
+      if (t === seen) return;
+      seen = t;
+      try { root.trig = JSON.parse(t) || {}; } catch (e) {}
+    }
+  }
+  Timer { interval: 2000; running: root.open; repeat: true; onTriggered: { runsFile.reload(); trigFile.reload(); root.now = Date.now(); } }
+  // by > 0 goes to older runs, < 0 to newer.
+  function stepRun(by: int): void {
+    if (runs.length < 2) return;
+    const i = Math.max(0, Math.min(runs.length - 1, shownIndex + by));
+    runAt = i ? runs[i].id || "" : "";
+  }
+  function openRun(n: string, id: string): void {
+    show(n); runAt = id; pendingRun = id || "*"; open = true;
+    runsFile.reload(); aim();
+  }
+  // A "Bodge stopped: TITLE" notification without its hint: the bodge of that title.
+  function openStopped(summary: string): void {
+    const t = summary.replace(/^Bodge stopped:\s*/, ""), b = list.find(x => x.title === t || x.name === t);
+    if (b) openRun(b.name, ""); else open = true;
+  }
+  // The run asked for isn't kept any more (pruned): stop waiting for it.
+  function forget(): void { if (pendingRun && pendingRun !== "*" && !runs.some(r => r.id === pendingRun)) pendingRun = ""; }
+  function aim(): void {
+    if (!pendingRun || !shown || (pendingRun !== "*" && shown.id !== pendingRun)) return;
+    if (shown.failed_at && g.nodes[shown.failed_at]) sel = shown.failed_at;
+    if (cur) pendingRun = "";
+  }
+  function when(at: real): string {
+    const d = new Date(at * 1000);
+    return (d.toDateString() === new Date().toDateString() ? "today " : Qt.formatDate(d, "d MMM ")) + Qt.formatTime(d, "HH:mm");
+  }
+  function outcomeOf(r): string {
+    if (!r) return "";
+    if (r.outcome) return r.outcome;
+    const st = r.steps || [];
+    return !r.ok ? "failed" : st.every(s => s.state !== "ok") ? "unmet" : st.some(s => s.state === "unmet") ? "partly" : "done";
+  }
+  // One run in a line: when, how long, what set it off, how it went.
+  function runText(r): string {
+    if (!r) return "";
+    const o = outcomeOf(r);
+    const how = o === "done" ? "every step passed" : o === "partly" ? "done, though part of it didn't apply" : o === "unmet" ? "it didn't apply"
+              : o === "refused" ? "not run: " + (r.error || "")
+              : (r.failed_title ? "stopped at " + r.failed_title + ": " : "stopped: ") + (r.error || "");
+    return [when(r.at), ((r.ms || 0) / 1000).toFixed(1) + " s", r.by || "", how].filter(x => x).join(", ");
+  }
+  // The line under "By itself": whether it is listening, what it last did or
+  // didn't do and why, and when it next goes. `bad`: nothing can run by itself,
+  // or its last run by itself stopped on an error (a skip is ordinary).
+  function triggerNote(b): string { return triggerState(b).text; }
+  function triggerState(b): var {
+    if (!b || !b.when) return { text: "", bad: false };
+    const t = trigOf(b.name);
+    if (!b.kept || (t && t.state === "not-kept")) return { text: "Waits until you keep it.", bad: false };
+    if (!trigAlive) return { text: "Nothing runs by itself right now" + (trig.beat ? " (not since " + when(trig.beat) + ")" : "") + ". Restart the shell to fix it: Super Ctrl Shift R.", bad: true };
+    if (!t) return { text: "Starting to listen.", bad: false };
+    if (t.state === "bad-when") { const s = t.say || "its when isn't understood"; return { text: s[0].toUpperCase() + s.slice(1) + (/[.:]$/.test(s) ? "" : "."), bad: true }; }
+    const l = t.last, ran = t.fired || (l && l.what === "fired" ? l.at : 0);
+    let s = "Listening; not set off yet.", bad = false;
+    if (l && l.what === "skipped" && l.at > ran) s = "Last didn't run " + when(l.at) + ": " + l.say + ".";
+    else if (ran) {
+      const e = t.ended && t.ended.at >= ran ? t.ended : null, o = e ? e.outcome : "";
+      s = "Last ran " + when(ran) + ", " + (!e ? "still going" : o === "failed" ? "stopped" : o === "refused" ? "not run" : o === "unmet" ? "it didn't apply" : o === "partly" ? "done in part" : o === "done" ? "done" : "ended") + ".";
+      bad = o === "failed" || o === "refused";
+    }
+    return { text: s + (t.next ? " Next " + when(t.next) + "." : ""), bad: bad };
+  }
+
   // --- changing the one on screen ---
   function body(): var {
     const c = cur || {}, nodes = {};
@@ -79,7 +190,7 @@ Singleton {
   function commit(b, remember): void {
     if (!name) return;
     if (remember !== false && cur) undo = undo.concat([JSON.stringify(Object.assign(body(), { nodes: cur.graph.nodes, wires: cur.graph.wires }))]).slice(-40);
-    error = "";
+    error = ""; runErr = false;
     saver.exec({ command: [vibe, "bodge", name, "--json", JSON.stringify(b || body())] });
   }
   Process {
@@ -147,10 +258,10 @@ Singleton {
   // The digest is of the bodge as drawn: one changed since is refused, not kept.
   function keepIt(n: string): void {
     const b = list.find(x => x.name === n);
-    error = "";
+    error = ""; runErr = false;
     tool.exec({ command: [vibe, "bodge", "--keep", n].concat(b && b.digest ? [b.digest] : []) });
   }
-  function revert(n: string): void { error = ""; tool.exec({ command: [vibe, "bodge", "--revert", n] }); }
+  function revert(n: string): void { error = ""; runErr = false; tool.exec({ command: [vibe, "bodge", "--revert", n] }); }
   Process {
     id: tool
     stderr: StdioCollector { onStreamFinished: if (text.trim()) root.error = text.trim().replace(/^vibe bodge: /, "") }
@@ -164,18 +275,31 @@ Singleton {
     return !!b && Object.values(b.graph.nodes).some(x => /^(keys|paste|click|drag)\b/.test(x.stage));
   }
   // `kept`: only if the owner has kept it as it is now (Spotlight); the window and the card run what is shown.
-  function run(n: string, kept: bool): void {
+  // `from` says where it was started, for the run's record (`vibe run --from`).
+  function run(n: string, kept: bool, from): void {
     if (busy) return;
-    busy = true; error = "";
-    const cmd = [vibe, "run"].concat(kept ? ["--kept"] : [], [n]);
-    if (hands(n)) { open = false; later.cmd = cmd; later.start(); }
+    busy = true; error = ""; runErr = false;
+    if (n === name) runAt = "";
+    runFrom = Date.now(); runName = n; runErr = false;
+    const src = from || (kept ? "spotlight" : "window"), shuts = hands(n);
+    // The window shuts to let keys and clicks reach the app, so its strip can't show a failure: `--tell` notifies.
+    const cmd = [vibe, "run", "--from", src].concat(shuts && src === "window" ? ["--tell"] : [], kept ? ["--kept"] : [], [n]);
+    if (shuts) { open = false; later.cmd = cmd; later.start(); }
     else runner.exec({ command: cmd });
   }
   Timer { id: later; property var cmd; interval: 400; onTriggered: runner.exec({ command: later.cmd }) }
   Process {
     id: runner
-    stderr: StdioCollector { onStreamFinished: root.error = text.trim().replace(/^vibe run: /, "") }
-    onExited: { root.busy = false; root.refresh(); }
+    stderr: StdioCollector { onStreamFinished: { root.error = text.trim().replace(/^vibe run: /, ""); root.runErr = !!root.error; root.settle(); } }
+    onExited: { root.busy = false; root.refresh(); runsFile.reload(); }
+  }
+  // A run that stopped has its own record, which the strip shows (where it
+  // stopped, and why); `error` is left for what never got as far as a run.
+  property real runFrom: 0
+  property string runName: ""
+  property bool runErr: false
+  function settle(): void {
+    if (runErr && runName === name && runs.length && runs[0].at * 1000 >= runFrom - 2000) { error = ""; runErr = false; }
   }
 
   // --- recording a macro ---
@@ -222,8 +346,11 @@ Singleton {
     function record(): void { root.record(); }
     function recordingStarted(): void { if (!root.recording) { root.recorded = []; root.open = false; root.recording = true; } }
     function cancelRecording(): void { if (root.recording) root.stopRecording(false, false); }
+    function openRun(name: string, run: string): void { root.openRun(name, run); }
+    function stepRun(by: int): void { root.stepRun(by); }
     function state(): string {
       return JSON.stringify({ open: root.open, name: root.name, sel: root.sel, mode: root.mode, wireTo: root.wireTo, wires: root.g.wires.length, busy: root.busy, error: root.error, recording: root.recording,
+                              run: root.shown && root.shown.id ? root.shown.id : "", runs: root.runs.length, triggers: root.trigAlive,
                               recorded: root.recorded.length, bodges: root.list.map(b => ({ name: b.name, kept: b.kept, steps: Object.keys(b.graph.nodes).length })) });
     }
   }
