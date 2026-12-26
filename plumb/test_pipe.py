@@ -58,6 +58,23 @@ refused("no Return in a chat app", lambda: pipe.stage("keys Return", "", bus))
 os.environ["VIBEOS_AGENT"] = "1"
 for s in ["sh: true", "keys a", "click 1200 90 screen", "drag 1200 2 1300 4 screen"]:
     refused("the agent can't run: " + s, lambda: pipe.stage(s, "", bus))
+import subprocess as _sp
+_real_run, _calls = _sp.run, []
+def _fake_run(ws):
+    def run(cmd, **k):
+        _calls.append(cmd)
+        if cmd[:3] == ["hyprctl", "-j", "activewindow"]:
+            if ws is None: raise OSError("no hyprctl")
+            return types.SimpleNamespace(stdout=json.dumps({"class": "foot", "workspace": {"id": -98, "name": ws}}), returncode=0)
+        return types.SimpleNamespace(stdout="", returncode=0)
+    return run
+for ws, want in ((None, "refused"), ("1", "refused"), ("agent", "pasted")):
+    _calls.clear(); pipe.subprocess.run = _fake_run(ws)
+    try: pipe.stage("paste", "hi", bus); got = "pasted"
+    except pipe.Stop: got = "refused"
+    pipe.subprocess.run = _real_run
+    ok(f"the agent's paste with the front window on {ws or 'nothing known'}: {want}", (got, any(c[0] == "wl-copy" for c in _calls)), (want, want == "pasted"))
+refused("... and in a bodge it runs", lambda: pipe.run("text hi | paste", "", bus))
 refused("the agent can't keep", lambda: pipe.keep("notes"))
 import subprocess
 real_run = subprocess.run
@@ -200,8 +217,8 @@ front.update(kind="page", app="Slack")
 refused("#15 no Return in Slack when the bus says page", lambda: pipe.stage("keys Return", "", bus))
 os.environ["VIBEOS_TRIGGERED"] = "1"; pipe.mark_copy("ping\n"); del os.environ["VIBEOS_TRIGGERED"]
 pipe.mark_copy("pong")
-ok("#15 what a triggered bodge copied is marked", (pipe.copied_by_bodge("ping"), pipe.copied_by_bodge("pong")), (True, False))
-mk = os.path.join(pipe.run_dir(), "bodge-copies"); mt = open(mk).read(); open(mk, "w").write(mt.replace(mt.split()[0], str(time.time() - 20), 1))
+ok("#15 what our code copied is marked, triggered or not", (pipe.copied_by_bodge("ping"), pipe.copied_by_bodge("pong"), pipe.copied_by_bodge("pang")), (True, True, False))
+mk = os.path.join(pipe.run_dir(), "bodge-copies"); open(mk, "w").write("".join(f"{time.time() - 20:.1f} {l.split()[1]}\n" for l in open(mk).read().splitlines()))     # every mark 20 s old
 ok("r2#7 ... for a few seconds only", pipe.copied_by_bodge("ping"), False)
 
 # r2 #1: a bodge the agent runs can't write (or read) what the kept checks rest on.
@@ -461,6 +478,17 @@ j13 = [l for l in jsonl() if l.get("name") == "hc"]
 st13 = json.load(open(os.path.join(rd, "triggers.json")))
 ok("h13 a copy with a private window in front: why, and nothing of it", ([l.get("why") for l in j13], "hello" in open(os.path.join(rd, "triggers.jsonl")).read(), st13["bodges"]["hc"]["last"]["why"]), (["private-front"], False, "private-front"))
 ok("h13 the status: listening, and why not", (st13["bodges"]["ha"]["state"], st13["bodges"]["notes"]["state"]), ("listening", "not-kept"))
+# Our own copies (copy and paste stages, a snippet's paste, whoever ran them) start no copy bodge; one by hand does.
+def copy_tick(text):
+    T = tick_T(clip=types.SimpleNamespace(stdout=fake_out, kill=lambda: None, wait=lambda: None))
+    subprocess.run = lambda cmd, **k: types.SimpleNamespace(stdout="text/plain\n" if cmd[:2] == ["wl-paste", "-l"] else text, returncode=0)
+    n = len([l for l in jsonl() if l.get("name") == "hc" and l.get("what") == "fired"])
+    try: triggers.tick(T)
+    finally: subprocess.run = stub
+    return len([l for l in jsonl() if l.get("name") == "hc" and l.get("what") == "fired"]) - n
+pipe.mark_copy("our own copy")          # not triggered: an owner's run, the CLI, Spotlight
+ok("h13b a copy our code made doesn't start a copy bodge", copy_tick("our own copy"), 0)
+ok("h13b ... one made by hand does", copy_tick("copied by hand"), 1)
 
 class FakeHypr:
     def recv(self, n): return b"openwindow>>a,agent,obsidian,x\n"

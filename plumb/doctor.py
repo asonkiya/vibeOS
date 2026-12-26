@@ -121,7 +121,7 @@ def _check(name, b, ctx):
                     acts = (ctx.kinds.get(k) or {}).get("actions") or {}
                     if k and acts and w[1] not in acts: f(i, "note", "no-action", f"a {k} has no action {w[1]} (shell/bus/kinds.json: {', '.join(acts)}); it isn't open now to ask")
         if ctx.agent:
-            if head in ("sh:", "keys", "click", "drag"): f(i, "note", "agent-cant", f"vibe can't run {qt(i)} itself: try it with `vibe run --dry {name}`; it runs for real once the owner keeps it")
+            if head in ("sh:", "keys", "click", "drag", "paste"): f(i, "note", "agent-cant", f"vibe can't run {qt(i)} itself: try it with `vibe run --dry {name}`; it runs for real once the owner keeps it")
             if head in ("read", "save", "append") and rest:
                 try: pipe.owners_only(pipe.path(NAME.sub(r"\1", rest)))
                 except pipe.Stop: f(i, "problem", "owners-file", f"{rest} is the owner's or the desktop's own: a bodge vibe runs can't touch it")

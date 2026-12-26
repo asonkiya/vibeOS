@@ -43,7 +43,7 @@ LazyLoader {
           }
           Text {
             anchors.verticalCenter: parent.verticalCenter
-            text: AgentState.running ? AgentState.status : (AgentState.reloadError ? "shell error" : "ready")
+            text: AgentState.running && AgentState.alive ? AgentState.status : (AgentState.reloadError ? "shell error" : "ready")
             color: AgentState.reloadError && !AgentState.running ? Theme.urgent : Theme.subtext
             font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2 }
           }

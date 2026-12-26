@@ -10,7 +10,9 @@ import qs.clipboard
 import qs.bodge
 
 // Everything the launcher can find. An item is
-//   { title, subtitle, tag, run: function, icon? (an icon name, shown instead of the tag) }
+//   { title, subtitle, tag, run: function, icon? (an icon name, shown instead of the tag),
+//     glyph?, boost?, fill? (Return puts this in the field instead of running),
+//     alt? ({label, run}: Shift Return, and the launcher stays open) }
 // Add a source by adding a property here and listing it in `all`.
 Singleton {
   id: root
@@ -82,12 +84,99 @@ Singleton {
       run: () => ClipboardState.pick(t) }));
   }
 
-  // Pages saved for later (the "later" verb, Super+D): newest first; Return opens it.
+  // Pages saved for later (the "later" verb, Super+D): newest first; Return opens it,
+  // Shift Return takes it off the list. `vibe later rm` appends a tombstone
+  // ({url, removed}): the newest line for each address decides (plumb/later.py reads it the same way).
   FileView { id: laterFile; path: Quickshell.env("HOME") + "/.local/share/vibeos/later.jsonl"; watchChanges: true; printErrors: false; onFileChanged: reload() }
-  readonly property var later: (laterFile.text() || "").split("\n").filter(l => l).map(l => { try { return JSON.parse(l); } catch (e) { return null; } })
-    .filter(x => x && x.url).reverse().filter((x, i, all) => all.findIndex(y => y.url === x.url) === i).slice(0, 40).map(x => ({
+  readonly property var later: {
+    const seen = {}, out = [];
+    const lines = (laterFile.text() || "").split("\n");
+    for (let i = lines.length - 1; i >= 0 && out.length < 40; i--) {
+      let x = null;
+      try { x = JSON.parse(lines[i]); } catch (e) {}
+      if (!x || typeof x.url !== "string" || !x.url || seen[x.url]) continue;
+      seen[x.url] = true;
+      if (!x.removed) out.push(x);
+    }
+    return out.map(x => ({
       title: x.title || x.url, subtitle: "saved for later  ·  " + x.url.replace(/^https?:\/\/(www\.)?/, ""), tag: "later", glyph: "\uf02e", boost: -1,
-      run: () => Qt.openUrlExternally(x.url) }))
+      run: () => Qt.openUrlExternally(x.url), alt: { label: "remove", run: () => Quickshell.execDetached([root.vibe, "later", "rm", "--", x.url]) } }));
+  }
+
+  // Snippets and quicklinks (plumb/snippets.py, `vibe snippet --json`): text to paste,
+  // and a keyword plus what to look for. Their rows come after apps and files
+  // (Launcher.qml); an exact keyword puts its row first (keyword()).
+  readonly property string vibe: Quickshell.shellDir + "/../bin/vibe"
+  property var handy: ({ snippets: [], links: [], problems: [] })
+  function refreshHandy(): void { handyProc.running = false; handyProc.running = true; }
+  Process {
+    id: handyProc
+    command: [root.vibe, "snippet", "--json"]
+    // Only a list that changed is applied: a new object re-ranks Spotlight under the owner's keys.
+    property string last: ""
+    stdout: StdioCollector { onStreamFinished: { if (text === handyProc.last) return; try { const h = JSON.parse(text); if (h && h.snippets && h.links) { root.handy = h; handyProc.last = text; } } catch (e) {} } }
+  }
+  Component.onCompleted: refreshHandy()
+  // A file that doesn't exist yet can't be watched: opening Spotlight asks again.
+  Connections { target: LauncherState; function onOpenChanged() { if (LauncherState.open) root.refreshHandy(); } }
+  FileView { path: Quickshell.env("HOME") + "/.config/vibeos/snippets.json"; watchChanges: true; printErrors: false; onFileChanged: root.refreshHandy() }
+  FileView { path: Quickshell.env("HOME") + "/.config/vibeos/quicklinks.json"; watchChanges: true; printErrors: false; onFileChanged: root.refreshHandy() }
+  FileView { path: Quickshell.shellDir + "/../plumb/quicklinks.json"; watchChanges: true; printErrors: false; onFileChanged: root.refreshHandy() }
+  function pasteSnippet(name: string, query: string): void { Quickshell.execDetached([vibe, "snippet", "paste", name, "--", query]); }
+  function openLink(name: string, query: string): void { Quickshell.execDetached([vibe, "quicklink", name, "--", query]); }
+  function snippetRow(s) {
+    return { key: "snip:" + s.name, title: s.title || s.name, tag: "snip", glyph: "\uf0ea", boost: -1,
+             subtitle: "snippet" + (s.keyword ? "  ·  " + s.keyword : "") + (s.preview ? "  ·  " + s.preview : ""),
+             fill: s.query ? (s.keyword || s.name) + " " : undefined, run: () => root.pasteSnippet(s.name, "") };
+  }
+  function shortLink(u: string, n: int): string {
+    const s = u.replace(/^https?:\/\/(www\.)?/, "").replace(/\s+/g, " ");
+    return s.length <= n ? s : s.slice(0, n - 1) + "…";
+  }
+  function linkRow(l) {
+    return { key: "link:" + l.name, title: l.title || l.name, tag: "link", glyph: "\uf0c1", boost: -1, fill: l.keyword + " ",
+             subtitle: l.keyword + " …  ·  " + (l.url ? shortLink(l.url, 200).split("/")[0] : runText((l.run || []).filter(a => !a.includes("{")))), run: () => {} };
+  }
+  // A command quicklink in words: "man tmux in a terminal", not its argv.
+  function runText(argv): string {
+    const a = (argv || []).filter(x => x !== "--");
+    return a[0] === "xdg-terminal-exec" ? a.slice(1).join(" ") + " in a terminal" : a.join(" ");
+  }
+  readonly property var snippets: (handy.snippets || []).map(s => snippetRow(s))
+  readonly property var quicklinks: (handy.links || []).map(l => linkRow(l))
+  readonly property var handyRows: [...snippets, ...quicklinks]
+  // The link as it will be opened, for show only: `vibe quicklink` fills the real one.
+  function linkPreview(l, q: string): string {
+    const f = t => t.replace(/\{(\w+)(?::(\w+))?\}/g, (m, k, how) => k !== "query" ? "" : how === "q" ? encodeURIComponent(q) : q);
+    return l.url ? shortLink(f(l.url), 80) : runText((l.run || []).map(f));
+  }
+  // The field's first word is a snippet's explicit keyword or a quicklink's keyword:
+  // that row goes first (Launcher.qml puts a bare word under an app of that exact name).
+  // "gh" alone is the plain row (Return puts "gh " in the field);
+  // "gh vibe" opens the search; "re Bob" pastes a snippet that uses {query} with "Bob".
+  function keyword(text: string): var {
+    const m = /^(\S+)(?:\s+([\s\S]*))?$/.exec(text.replace(/^\s+/, ""));
+    if (!m) return [];
+    const w = m[1].toLowerCase(), rest = m[2] === undefined ? null : m[2].trim(), out = [];
+    for (const s of handy.snippets || []) {
+      if (!s.keyword || s.keyword.toLowerCase() !== w) continue;   // never by name: a name can be an app's
+      if (rest === null) out.push(Object.assign({ bare: true }, snippets.find(r => r.key === "snip:" + s.name) || snippetRow(s)));
+      else if (s.query) out.push({ key: "snip:" + s.name, title: (s.title || s.name) + (rest ? "  “" + rest + "”" : ""), tag: "snip", glyph: "\uf0ea",
+                                   subtitle: "snippet" + (s.preview ? "  ·  " + (rest ? s.preview.split("{query}").join(rest) : s.preview) : ""), run: () => root.pasteSnippet(s.name, rest) });
+      break;
+    }
+    for (const l of handy.links || []) {
+      if ((l.keyword || "").toLowerCase() !== w) continue;
+      if (rest === null) out.push(Object.assign({ bare: true }, quicklinks.find(r => r.key === "link:" + l.name) || linkRow(l)));
+      else if (rest) out.push({ key: "link:" + l.name, title: (l.title || l.name) + "  “" + rest + "”", tag: "link", glyph: "\uf0c1",
+                                subtitle: linkPreview(l, rest), run: () => root.openLink(l.name, rest) });
+      else out.push(Object.assign({ key: "link:" + l.name, title: l.title || l.name, tag: "link", glyph: "\uf0c1",
+                                    subtitle: "Type what to look for" + (l.home ? "  ·  Return opens " + shortLink(l.home, 40) : "") },
+                                  l.home ? { run: () => root.openLink(l.name, "") } : { fill: text, run: () => {} }));
+      break;
+    }
+    return out;
+  }
 
   // Saved bodges and macros the owner has kept run by name; the window is "Bodges".
   readonly property var bodges: [{ title: "Bodges", subtitle: "steps wired together, and recorded macros", tag: "vibe", glyph: "\uf0d0", run: () => BodgeState.open = true }]

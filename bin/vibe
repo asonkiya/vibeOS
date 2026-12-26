@@ -28,6 +28,22 @@ focused instance, else the first.
   vibe plumb [--cwd DIR] [--do VERB] [TEXT]
                                 what TEXT (default: the selection) is and what can be done
                                 with it, as JSON (plumb/rules.json); --do runs one of the verbs
+  vibe plumb --why [--json] [--cwd DIR] TEXT
+                                why it is that kind: each rule in order and why it failed (the
+                                owner's plumb.json first), and where each verb comes from
+  vibe snippet [--json] | NAME | add NAME [title=..] [keyword=..] TEXT... | --stdin | rm NAME
+                                text to paste (~/.config/vibeos/snippets.json, plumb/snippets.py):
+                                list, show one, save, delete; {date} {time} {clipboard}
+                                {selection} {query} are filled in when pasted
+  vibe snippet paste NAME [--] [QUERY]
+                                paste it into the window in front (the owner's, not the agent's)
+  vibe quicklink [--json] | NAME [--print] [--] QUERY... | add NAME URL [title=..] [home=..] [keyword=..] | rm NAME
+                                a keyword and what to look for (plumb/quicklinks.json, the owner's
+                                ~/.config/vibeos/quicklinks.json in front): open it (--print: only
+                                say the address), save one, delete or hide one
+  vibe later [--json] | add URL [TITLE] | rm URL|N
+                                pages saved for later (Super+D), newest first; the owner's list:
+                                read it when they ask
   vibe selection                the text selected right now, in whatever app
   vibe run 'PIPE' | [--kept] [--from WHERE] [--cause WHY] [--run-id N] [--tell] [--stdin] [--dry [--no-llm]] NAME [INPUT]
                                 a bodge: stages joined with |, e.g.
@@ -81,7 +97,7 @@ from datetime import datetime, timedelta, timezone
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "bus"))
 sys.path.insert(0, os.path.join(REPO, "plumb"))
-import private, plumb, pipe, doctor, keys
+import private, plumb, pipe, doctor, keys, snippets, later
 
 DESK = "agent"      # the agent's desktop: a named workspace (VibeDesk in compositor/hyprland.lua)
 
@@ -362,25 +378,159 @@ def thing_value(t):
     f = t["fields"]
     return next((f[k] for k in ("url", "path", "email", "sha", "hex", "text") if f.get(k)), t["text"])
 
+def bodge_verbs(kind):
+    """Saved bodges that take this kind of thing, as verbs (kept ones), and those that would but
+    aren't offered, with why: one list for `vibe plumb` and `--why`, so they stay in step."""
+    fits = lambda b: b.get("on") in (kind, "any") or (b.get("on") == "text" and kind == "word")
+    live = pipe.live()
+    offered = [{"id": "bodge:" + n, "label": b.get("title") or n, "glyph": "\uf0d0"} for n, b in sorted(live.items()) if fits(b)]
+    return offered, [{"id": "bodge:" + n, "label": b.get("title") or n, "from": "bodge " + n, "offered": False, "why": "not kept, so not offered"}
+                     for n, b in sorted(pipe.saved().items()) if n not in live and fits(b)]
+
+def later_verbs(t):
+    if t["kind"] != "url" or not t["fields"].get("url"): return []
+    return [{"id": "later:remove", "label": "Remove from saved for later", "glyph": "\uf02e"} if later.has(t["fields"]["url"])
+            else {"id": "later:add", "label": "Save for later", "glyph": "\uf02e"}]
+
 def plumb_cmd(rest):
-    cwd, verb, words = None, None, []
+    cwd, verb, words, why, js = None, None, [], False, False
     it = iter(rest)
     for x in it:
         if x == "--": words += list(it)        # the rest is the text, whatever it looks like
         elif x == "--cwd": cwd = next(it, None)
         elif x == "--do": verb = next(it, None)
+        elif x == "--why": why = True
+        elif x == "--json": js = True
         else: words.append(x)
-    t = plumb.classify(" ".join(words) if words else plumb.selection(), cwd)
+    text = " ".join(words) if words else plumb.selection()
+    if why: return plumb_why(text, cwd, js)
+    t = plumb.classify(text, cwd)
     if not t: print("null"); return 1
-    # Saved bodges that take this kind of thing are verbs for it too.
-    mine = [{"id": "bodge:" + n, "label": b.get("title") or n, "glyph": "\uf0d0"} for n, b in sorted(pipe.live().items())
-            if b.get("on") in (t["kind"], "any") or (b.get("on") == "text" and t["kind"] == "word")]
+    # Saved bodges that take this kind of thing are verbs for it too, and a link can be saved for later.
+    mine = bodge_verbs(t["kind"])[0] + later_verbs(t)
     if verb is None:
         out({"thing": {k: t[k] for k in ("kind", "title", "fields")}, "verbs": plumb.verbs(t) + mine}); return 0
     if verb.startswith("bodge:"): return run_pipe(["--from", "verb", "--cause", t["kind"], "--kept", verb[6:], thing_value(t)])
+    if verb in ("later:add", "later:remove"):
+        if t["kind"] != "url": print(f"{verb} is for links, and this is a {t['kind']}", file=sys.stderr); return 1
+        if verb == "later:add": later.add(t["fields"]["url"]); return 0
+        if later.remove(t["fields"]["url"]): return 0
+        print("it isn't saved for later", file=sys.stderr); return 1
     err = plumb.do(t, verb)
     if err: print(err, file=sys.stderr)
     return 1 if err else 0
+
+def plumb_why(text, cwd, js):
+    e = plumb.explain(text, cwd)
+    if e["kind"]:
+        bo, bn = bodge_verbs(e["kind"])
+        lt = later_verbs({"kind": e["kind"], "fields": e["fields"] or {}})
+        e["verbs"] = [v for v in e["verbs"] if v["offered"]] + [dict(v, **{"from": "bodge " + v["id"][6:], "offered": True}) for v in bo] \
+                     + [dict(v, **{"from": "saved for later", "offered": True}) for v in lt] + [v for v in e["verbs"] if not v["offered"]] + bn
+    if js: out(e); return 0 if e["kind"] else 1
+    if not e["kind"]: print("nothing to plumb" if not e["length"] else f"{e['text']!r} is nothing: no rule took it")
+    else:
+        r = e["rules"][e["rule"] - 1]
+        print(f"{e['text']!r} is a{'n' if e['kind'][0] in 'aeio' else ''} {e['kind']}: rule {e['rule']} of {len(e['rules'])} ({'yours' if r['from'] == 'yours' else 'plumb/rules.json'})"
+              + ("; longer than plumbing reads, so only ever text" if e["long"] else ""))
+    for f in e["files"]: print(f"  {f['path']:<34} {f['state']}")
+    rows = e["rules"]
+    for r in rows:
+        if r["verdict"] == "not tried":
+            print(f"  {r['n']:>2}{'-' + str(rows[-1]['n']) if rows[-1]['n'] != r['n'] else '':<4} not tried"); break
+        what = r["why"] if r["verdict"] == "failed" else ", ".join(f"{k}={flat(str(v), 60)}" for k, v in (e["fields"] or {}).items() if k != "cwd")
+        print(f"  {r['n']:>2} {str(r['kind'] or '?'):<8} {r['from']:<7} {r['verdict']:<8} {what}")
+    if not e["kind"]: return 1
+    print("verbs (the first is what Return does):")
+    for v in e["verbs"]:
+        if v["offered"]: print(f"  {v['id']:<16} {flat(v['label'], 40):<40} {v['from']}")
+    for v in e["verbs"]:
+        if not v["offered"]: print(f"  not offered: {v['id']} ({v['from']}): {v['why']}")
+    return 0
+
+def kv_words(words, keys_):
+    """Leading key=value words for these keys, and the words after them."""
+    got, i = {}, 0
+    while i < len(words) and "=" in words[i] and words[i].split("=", 1)[0] in keys_:
+        k, v = words[i].split("=", 1); got[k] = v; i += 1
+    return got, words[i:]
+
+def snippet_cmd(rest):
+    try:
+        if not rest or rest == ["--json"]:
+            d = snippets.listing()
+            if rest: out(d); return 0
+            for x in d["problems"]: print(x, file=sys.stderr)
+            for s in d["snippets"]: print(f"{s['name']:<16} {s['keyword'] or '':<8} {s['preview']}")
+            if not d["snippets"]: print(f"no snippets yet ({snippets.own_path()})")
+            return 0
+        if rest[0] == "add" and len(rest) >= 2:
+            stdin = "--stdin" in rest[2:]
+            o, words = kv_words([w for w in rest[2:] if w != "--stdin"], ("title", "keyword"))
+            text = sys.stdin.read() if stdin else " ".join(words)
+            snippets.add(rest[1], text.rstrip("\r\n") if stdin else text, o.get("title"), o.get("keyword")); return 0
+        if rest[0] == "rm" and len(rest) == 2:
+            if snippets.remove(rest[1]): return 0
+            print(f"no snippet named {rest[1]}", file=sys.stderr); return 3
+        if rest[0] == "paste" and len(rest) >= 2:
+            q = rest[2:]; q = q[1:] if q[:1] == ["--"] else q
+            snippets.paste(rest[1], " ".join(q)); return 0
+        if len(rest) == 1:
+            s = snippets.load()[0].get(rest[0])
+            if not s: print(f"no snippet named {rest[0]}", file=sys.stderr); return 3
+            print(s["text"]); return 0
+    except pipe.Stop as e:
+        print(f"vibe snippet: {e}", file=sys.stderr); return getattr(e, "code", 1)
+    print(__doc__.strip(), file=sys.stderr); return 2
+
+def quicklink_cmd(rest):
+    try:
+        if not rest or rest == ["--json"]:
+            d = snippets.listing()
+            if rest: out(d); return 0
+            for x in d["problems"]: print(x, file=sys.stderr)
+            for l in d["links"]: print(f"{l['keyword']:<8} {flat(l['title'], 22):<22} {flat(l['url'] or ' '.join(l['run']), 60):<60} {l['from']}")
+            return 0
+        if rest[0] == "add" and len(rest) >= 3:
+            o, extra = kv_words(rest[3:], ("title", "home", "keyword"))
+            if extra: print("vibe quicklink add NAME URL [title=..] [home=..] [keyword=..] (a command one is written by hand)", file=sys.stderr); return 2
+            snippets.add_link(rest[1], rest[2], o.get("title"), o.get("home"), o.get("keyword")); return 0
+        if rest[0] == "rm" and len(rest) == 2:
+            if snippets.remove_link(rest[1]): return 0
+            print(f"no quicklink of yours or ours named {rest[1]}", file=sys.stderr); return 3
+        name, words, show = rest[0], [], False
+        it = iter(rest[1:])
+        for x in it:
+            if x == "--": words += list(it)
+            elif x == "--print": show = True
+            else: words.append(x)
+        if show:
+            t = snippets.link_target(name, " ".join(words))
+            print(t["url"] if "url" in t else json.dumps(t["run"], ensure_ascii=False)); return 0
+        snippets.open_link(name, " ".join(words)); return 0
+    except pipe.Stop as e:
+        print(f"vibe quicklink: {e}", file=sys.stderr); return getattr(e, "code", 1)
+
+def age(ms):
+    try: s = max(0, time.time() - float(ms) / 1000)
+    except (TypeError, ValueError): return ""
+    return f"{int(s // 86400)}d" if s >= 86400 else f"{int(s // 3600)}h" if s >= 3600 else f"{int(s // 60)}m"
+
+def later_cmd(rest):
+    if not rest or rest == ["--json"]:
+        its = later.items()
+        if rest: out(its); return 0
+        for i, x in enumerate(its, 1): print(f"{i:>3}  {age(x['at']):>4}  {flat(x['title'] or '-', 40):<40} {x['url']}")
+        if not its: print("nothing saved for later")
+        return 0
+    if rest[0] == "add" and len(rest) >= 2:
+        try: later.add(rest[1], " ".join(rest[2:])); return 0
+        except ValueError as e: print(f"vibe later: {e}", file=sys.stderr); return 1
+    if rest[0] == "rm" and len(rest) >= 2:
+        x = rest[2] if rest[1] == "--" and len(rest) > 2 else rest[1]
+        if later.remove(x): return 0
+        print(f"vibe later: {x} isn't saved for later (`vibe later` lists them)", file=sys.stderr); return 1
+    print(__doc__.strip(), file=sys.stderr); return 2
 
 def run_pipe(rest):
     how, kept, rest = {}, False, list(rest)
@@ -816,6 +966,12 @@ def main():
         return focus(rest[0])
     if cmd == "plumb":
         return plumb_cmd(rest)
+    if cmd == "snippet":
+        return snippet_cmd(rest)
+    if cmd == "quicklink":
+        return quicklink_cmd(rest)
+    if cmd == "later":
+        return later_cmd(rest)
     if cmd == "selection":
         sys.stdout.write(plumb.selection()); return 0
     if cmd == "run" and rest:

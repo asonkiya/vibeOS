@@ -1,0 +1,16 @@
+{
+  "_comment": [
+    "Quicklinks: a keyword in Spotlight, then what to look for (`gh vibe os`). {query} is filled in,",
+    "{query:q} URL-quoted (plumb/rules.json's language). `url` opens through plumbing's url `open` verb;",
+    "`run` is an argv (no shell) with {query} as one argument, refused when it starts with -; `home` is",
+    "opened when nothing follows the keyword. The keyword is the name unless `keyword` says otherwise.",
+    "Use {query:q} after the ?: a bare {query} is put in as typed, so in the host it would pick the host.",
+    "The owner's own: ~/.config/vibeos/quicklinks.json, same shape; same name replaces, null hides one of these.",
+    "plumb/snippets.py reads both."
+  ],
+  "gh":   { "title": "Search GitHub",    "url": "https://github.com/search?q={query:q}", "home": "https://github.com" },
+  "yt":   { "title": "Search YouTube",   "url": "https://www.youtube.com/results?search_query={query:q}", "home": "https://www.youtube.com" },
+  "wiki": { "title": "Search Wikipedia", "url": "https://en.wikipedia.org/w/index.php?search={query:q}" },
+  "aur":  { "title": "Search the AUR",   "url": "https://aur.archlinux.org/packages?K={query:q}" },
+  "man":  { "title": "Manual page",      "run": ["xdg-terminal-exec", "man", "--", "{query}"] }
+}

@@ -35,13 +35,27 @@ Singleton {
     }
     return r;
   }
-  // What the agent is doing now, in a few words.
+  // What the agent is doing now, in a few words: few enough to fit beside the
+  // HUD's title (the header doesn't elide it).
   readonly property string status: {
     if (!running) return "";
     const e = feed[feed.length - 1];
-    if (e.t === "tool") return `${e.verb} ${(e.what || "").split("/").pop()}`;
-    return e.t === "say" ? "thinking" : e.t === "bodge" ? "made a bodge" : "starting";
+    const s = e.t === "tool" ? `${e.verb} ${(e.what || "").split("/").pop()}`
+            : e.t === "act" ? (`${e.cmd} ${(e.what || "").split(" ")[0]}`.length <= 12 ? `${e.cmd} ${(e.what || "").split(" ")[0]}` : e.cmd)
+            : e.t === "act-end" ? "working" : e.t === "say" ? "thinking" : e.t === "bodge" ? "made a bodge" : "starting";
+    return s.length > 13 ? s.slice(0, 12) + "…" : s;
   }
+  // Whether the run the feed says is going is still alive (a run killed outright
+  // writes no `done`): agent/vibe-agent keeps its pid in agent.pid while it runs.
+  // The HUD's status and the thread's "…" need it.
+  property bool alive: true
+  onRunningChanged: if (running) alive = true
+  Process {
+    id: pidCheck
+    command: ["sh", "-c", 'p=$(cat "$1" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null', "sh", (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/vibeos/agent.pid"]
+    onExited: code => root.alive = code === 0
+  }
+  Timer { interval: 2000; repeat: true; triggeredOnStart: true; running: root.running; onTriggered: { pidCheck.running = false; pidCheck.running = true; } }
   // Set by a failed reload. The old shell keeps running when one fails, so
   // this lives until the next good reload replaces everything.
   property string reloadError: ""

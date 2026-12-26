@@ -12,14 +12,17 @@
 Everything a run does is appended to the feed, one JSON event per line, at
 $XDG_RUNTIME_DIR/vibeos/agent.jsonl. The shell watches that file instead of
 the process: the agent edits the shell, the shell reloads, and a reload must
-not kill the run. Events: ask, tool, say, done, error, undo, new.
+not kill the run. Events: ask, tool, say, done, error, undo, new, and act / act-end:
+what the agent did on the desktop (a `vibe` command that acts, `hyprctl dispatch`, `qs ipc
+call`), one per command, cut, never a `do` argument's value or any output, then whether it
+worked (act_of says which commands and what is kept of them).
 
 Each finished run commits the files it touched ("vibe: <prompt>"), so every
 change is one revertable commit. VIBEOS_AGENT_FAKE=1 replays a canned run
 without Claude, for working on the HUD; =edit also appends a comment to
-shell/Theme.qml, to exercise commit and undo.
+shell/Theme.qml, to exercise commit and undo. A fake run includes five acts, one failing.
 """
-import json, os, shutil, subprocess, sys, time
+import json, os, re, shlex, shutil, subprocess, sys, time, types
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "vibeos")
@@ -54,7 +57,12 @@ what the owner had in front of them (personal data: use it only when they ask ab
 Plumbing: what the desktop can do with a piece of text (a link, a path, a commit, plain words) is one
 table, plumb/rules.json (kinds, then verbs per kind); Spotlight and the selection key (Super+E) both
 read it, so a new kind of thing or a new verb is an entry there, not code. `bin/vibe plumb TEXT` shows
-what something is. Joining apps together: `bin/vibe run 'stage | stage'` (plumb/pipe.py lists the
+what something is; `bin/vibe plumb --why TEXT` says which rule made it that kind, why each earlier rule failed
+(the owner's plumb.json first), and where each verb comes from. Snippets (`bin/vibe snippet`, ~/.config/vibeos/snippets.json:
+`bin/vibe snippet add NAME [title=..] [keyword=..] TEXT`, {date} {time} {clipboard} {selection} {query} filled in) and
+quicklinks (`bin/vibe quicklink`, `bin/vibe quicklink add NAME URL keyword=..` with {query:q} in the URL; a command one is
+the owner's to write) are Spotlight's; pasting a snippet is the owner's. `bin/vibe later` is the owner's saved-for-later
+list: read it only when they ask (`later add URL`, `later rm URL|N`). Joining apps together: `bin/vibe run 'stage | stage'` (plumb/pipe.py lists the
 stages; `llm WORDS` has a model work on the text), saved with `bin/vibe bodge NAME 'PIPE' title=... on=KIND key=...`,
 or, when it branches or joins, `bin/vibe bodge NAME --json '{"title": .., "nodes": {"a": {"stage": "..", "x": 0, "y": 0}}, "wires": [["a", "b"]]}'`
 (steps 190 apart across, 90 down; a wire with a third item, ["a", "b", "heading"], is a named input the step uses as {heading};
@@ -70,6 +78,8 @@ mend the problems and save again (`bin/vibe bodge --check NAME` asks again). Try
 before you ask the owner to keep it: steps that only read or transform run (an `llm` too, unless what it gets is a chat app's or a private window's), the rest say what they would do,
 and nothing is done; this works for `sh:` and `keys` steps too. Before giving one a key, `bin/vibe key CHORD` says what that
 key does now and `bin/vibe key --free` lists free ones; a key the desktop, a shared verb or another bodge has is refused.
+What you do on the desktop (vibe commands that act, hyprctl dispatch, qs ipc call) is shown to the owner
+in this thread, one line each: keep each such command to one plain thing.
 Finish with one or two plain sentences saying what changed."""
 
 
@@ -100,8 +110,218 @@ def describe(name, inp):
     if name in ("Glob", "Grep"):
         return "search", inp.get("pattern", "")
     if name == "Bash":
-        return "run", inp.get("command", "")[:80]
+        k, x = bash_row(inp.get("command", ""))
+        return "run", x if k == "tool" else f"{x['cmd']} {x['what']}"
     return name.lower(), path
+
+
+def cut(s, n):
+    s = " ".join(str(s).split())
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+OURS = ("vibe", "hyprctl", "qs")
+ACTS_HYPR = ("dispatch", "eval", "keyword", "reload", "kill", "setprop", "--batch")
+STAGES = set("selection clipboard text read do eval sh: llm copy paste save append open ask notify focus keys wait click drag only".split())
+WORD = re.compile(r"[\w.:@/+-]{1,60}")           # an id, an action, a name: never prose
+KEY = re.compile(r"[A-Za-z_][\w-]{0,30}")
+# One of ours as a command word in what couldn't be read as one plain command.
+MENTION = re.compile(r"(?:^|[;&|(`]|\$\()\s*(?:(?:env|timeout|nice|python3?|[A-Za-z_]\w*=\S*|-\S+|\d+[smh]?)\s+)*(?:\S*/)?(vibe|hyprctl|qs)(?:\s+([\w-]{1,30}))?")
+
+
+def argv_of(command):
+    """A plain command's words, with wrappers peeled off (env K=V, K=V, timeout N, python3 PATH,
+    trailing redirections), or None when it isn't one plain command."""
+    c = re.sub(r"(\s+\d*(?:>>?|<)&?\s*[\w./-]+)+\s*$", "", command.strip())
+    try:
+        # Not posix: a quoted ';' or '|' keeps its quotes, so only a real operator is all punctuation.
+        lx = shlex.shlex(c, posix=False, punctuation_chars=True)
+        lx.whitespace_split = True
+        if any(t and all(ch in "();<>|&" for ch in t) for t in lx):
+            return None
+        w = shlex.split(c)
+    except ValueError:
+        return None
+    while w:
+        b = os.path.basename(w[0])
+        if b == "env" or re.fullmatch(r"[A-Za-z_]\w*=.*", w[0]):
+            w = w[1:]
+            while w and (w[0].startswith("-") or re.fullmatch(r"[A-Za-z_]\w*=.*", w[0])):
+                w = w[1:]
+        elif b in ("timeout", "nice") or re.fullmatch(r"python3?(\.\d+)?", b):
+            w = w[1:]
+            while w and w[0].startswith("-"):
+                w = w[1:]
+            if b == "timeout" and w:
+                w = w[1:]
+        else:
+            break
+    return w or None
+
+
+def word(x):
+    return x if WORD.fullmatch(x or "") else "…"
+
+
+def heads(line):
+    """An inline bodge as its stages' heads only (a `do` keeps its surface and action)."""
+    sys.path.insert(0, os.path.join(REPO, "plumb"))
+    try:
+        import pipe
+        parts = pipe.split(line)
+    except Exception:
+        return "a pipe that doesn't read"
+    out = []
+    for st in parts:
+        h = "sh:" if st.startswith("sh:") else st.split(None, 1)[0]
+        if h == "do":
+            w = st.split()
+            out.append(" ".join(["do"] + [word(x) for x in w[1:3]]))
+        else:
+            out.append(h if h in STAGES else "?")
+    return " | ".join(out)
+
+
+def chars(n, what="characters"):
+    return f"{n} {what}" if n != 1 else f"1 {what[:-1]}"
+
+
+def act_words(prog, a):
+    """What an acting command of ours did, as {"cmd", "what"}, or None for a read. Kept: what was
+    done and to what (ids, names, the code of a hyprctl dispatch), and sizes. Never text."""
+    if prog == "hyprctl":
+        while a and a[0].startswith("-") and a[0] != "--batch":
+            a = a[2:] if a[0] in ("-i", "--instance") else a[1:]
+        if a and a[0] in ACTS_HYPR:
+            return {"cmd": "hyprctl", "what": (a[0].lstrip("-") + " " + cut(" ".join(a[1:]), 40)).strip()}
+        return None
+    if prog == "qs":
+        if "ipc" in a and a[a.index("ipc") + 1:a.index("ipc") + 2] == ["call"]:
+            r = a[a.index("ipc") + 2:]
+            return {"cmd": "qs", "what": " ".join(word(x) for x in r[:2]) + (f", {chars(len(r) - 2, 'arguments')}" if len(r) > 2 else "")} if r else None
+        return None
+    if not a:
+        return None
+    sub, r = a[0], a[1:]
+    what = None
+    if sub == "do" and len(r) >= 2:
+        args = r[2:]
+        if args and args[0].lstrip().startswith("{"):
+            try: keys = [k if KEY.fullmatch(str(k)) else "…" for k in json.loads(args[0])]
+            except (ValueError, TypeError): keys = ["…"]
+            what = f"{word(r[0])} {word(r[1])} {{{', '.join(keys)}}}"
+        else:
+            what = " ".join([word(r[0]), word(r[1])] + [x.split("=", 1)[0] + "=…" if "=" in x and KEY.fullmatch(x.split("=", 1)[0]) else "…" for x in args])
+    elif sub == "eval":
+        main = "--main" in r
+        r = [x for x in r if x != "--main"]
+        if len(r) >= 2:
+            what = f"{word(r[0])}, {chars(len(r[1]))} of code" + (" (the page's own world)" if main else "")
+    elif sub == "run" and r:
+        stdin = False
+        while r and r[0].startswith("--"):
+            f = r.pop(0)
+            if f == "--dry": return None
+            if f == "--stdin": stdin = True
+            if f in ("--from", "--cause", "--run-id") and r: r.pop(0)
+        if r:
+            n = len(" ".join(r[1:]))
+            what = (r[0] if re.fullmatch(r"[\w.-]{1,60}", r[0]) else heads(r[0])) + (", input from stdin" if stdin else f", input of {chars(n)}" if n else "")
+    elif sub == "bodge" and r:
+        if r[0] in ("-d", "--revert", "--keep") and len(r) >= 2:
+            what = {"-d": "delete", "--revert": "revert", "--keep": "keep"}[r[0]] + " " + word(r[1])
+        elif not r[0].startswith("-") and len(r) >= 2:
+            what = "save " + word(r[0])
+    elif sub == "open" and r:
+        what = os.path.basename(r[0])[:40] + (f", {chars(len(r) - 1, 'arguments')}" if len(r) > 1 else "")
+    elif sub == "focus" and r:
+        what = word(r[0])
+    elif sub == "agent" and r and r[0] in ("show", "back", "toggle", "close"):
+        what = " ".join([r[0]] + [word(x) for x in r[1:2]])
+    elif sub == "private" and r[:1] == ["add"] and len(r) >= 2:
+        what = "add " + word(r[1])
+    elif sub == "event" and r:
+        n = len(" ".join(r[1:]))
+        what = word(r[0]) + (f", {chars(n)}" if n else "")
+    elif sub == "shell" and len(r) >= 2:
+        what = " ".join(word(x) for x in r[:2]) + (f", {chars(len(r) - 2, 'arguments')}" if len(r) > 2 else "")
+    elif sub == "plumb" and "--do" in r and "--why" not in r:
+        verb, cwd, words, it = "", None, [], iter(r)
+        for x in it:
+            if x == "--do": verb = next(it, "")
+            elif x == "--cwd": cwd = next(it, None)
+            elif x not in ("--", "--json"): words.append(x)
+        what = word(verb) + " "
+        if words:
+            text = " ".join(words)
+            try:
+                sys.path.insert(0, os.path.join(REPO, "plumb"))
+                import plumb
+                kind = (plumb.classify(text, cwd) or {}).get("kind") or "thing"
+            except Exception:
+                kind = "thing"
+            what += f"a{'n' if kind[0] in 'aeio' else ''} {kind} of {chars(len(text.strip()))}"
+        else:
+            what += "the selection"
+    elif sub == "snippet" and r[:1] in (["add"], ["rm"], ["paste"]) and len(r) >= 2:
+        q = len(" ".join(x for x in r[2:] if x != "--")) if r[0] == "paste" else 0
+        what = f"{r[0]} {word(r[1]) if re.fullmatch(r'[\w.-]{1,60}', r[1]) else chr(0x2026)}" + (f", query of {chars(q)}" if q else "")
+    elif sub == "quicklink" and r and r[0] != "--json":
+        if r[0] in ("add", "rm"):
+            what = f"{r[0]} {word(r[1])}" if len(r) >= 2 else None
+        elif "--print" not in r:
+            n = len(" ".join(x for x in r[1:] if x != "--"))
+            what = word(r[0]) + (f", {chars(n)}" if n else "")
+    elif sub == "later" and r[:1] in (["add"], ["rm"]) and len(r) >= 2:
+        x = [y for y in r[1:] if y != "--"]
+        if x:
+            host = re.match(r"(?:[a-z][\w+.-]*://)?([^/\s?#]+)", x[0])
+            what = f"{r[0]} " + (x[0] if x[0].isdigit() else "a page on " + word(host[1] if host else ""))
+            if r[0] == "add" and len(x) > 1: what += ", with a title"
+    elif sub == "macro" and r[:1] in (["start"], ["stop"], ["cancel"]):
+        what = r[0]
+    elif sub == "triggers" and not r:
+        what = "the daemon"
+    return {"cmd": sub, "what": what} if what else None
+
+
+def read_words(prog, a):
+    """A read of ours as its program, subcommand and flags: what it was asked about stays out."""
+    out, sub = [prog], False
+    for x in a[:4]:
+        if x.startswith("-") and re.fullmatch(r"--?[\w-]{1,20}", x): out.append(x)
+        elif not sub and re.fullmatch(r"[a-z][\w-]{0,20}", x): out.append(x); sub = True
+        else: break
+    return " ".join(out)
+
+
+def bash_row(command):
+    """A Bash command for the thread: ("act", {cmd, what}) for something done on the desktop, or
+    ("tool", what) for the rest. What isn't one plain command but runs one of ours counts as done,
+    shown by its subcommand only."""
+    w = argv_of(command)
+    if w is None:
+        m = MENTION.search(command)
+        if m:
+            return "act", {"cmd": m[1], "what": ((m[2] or "") + " …").strip()}
+        return "tool", command[:80]
+    prog = os.path.basename(w[0])
+    if prog not in OURS:
+        return "tool", command[:80]
+    act = act_words(prog, w[1:])
+    return ("act", act) if act else ("tool", read_words(prog, w[1:]))
+
+
+def act_of(command):
+    kind, x = bash_row(command)
+    return x if kind == "act" else None
+
+
+def exit_code(content):
+    """The number in Claude Code's "Exit code N" (a guess at its format; None when it isn't there)."""
+    t = content if isinstance(content, str) else next((c.get("text", "") for c in content or [] if isinstance(c, dict) and c.get("type") == "text"), "")
+    m = re.search(r"\bExit code (\d+)", (t or "")[:200])
+    return int(m.group(1)) if m else None
 
 
 def reload_shell():
@@ -123,6 +343,50 @@ def reload_compositor():
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def on_message(m, st):
+    """One line of Claude Code's stream into the feed. `st`: files, said, text, ok, shell_edits
+    (tool_use ids of edits to shell/, reloaded once they land), acts (ids of commands journaled)."""
+    if m.get("type") == "system" and m.get("session_id"):
+        open(SESSION, "w").write(m["session_id"])
+    elif m.get("type") == "assistant":
+        for c in m.get("message", {}).get("content", []):
+            if c.get("type") == "tool_use":
+                inp = c.get("input", {})
+                if c.get("name") == "Bash":
+                    kind, x = bash_row(inp.get("command", ""))
+                    if kind == "act":
+                        emit(t="act", id=c.get("id"), **x)
+                        st.acts.add(c.get("id"))
+                        continue
+                    emit(t="tool", verb="run", what=x)
+                    continue
+                verb, what = describe(c.get("name", ""), inp)
+                emit(t="tool", verb=verb, what=what)
+                if verb == "edit" and what and what not in st.files:
+                    st.files.append(what)
+                if verb == "edit" and what.startswith("shell/"):
+                    st.shell_edits.add(c.get("id"))
+            elif c.get("type") == "text" and c.get("text", "").strip():
+                st.said = c["text"].strip()
+                emit(t="say", text=st.said)
+    elif m.get("type") == "user":
+        content = m.get("message", {}).get("content", [])
+        if not isinstance(content, list):
+            return
+        res = [c for c in content if isinstance(c, dict) and c.get("type") == "tool_result"]
+        for c in res:
+            if c.get("tool_use_id") in st.acts:
+                st.acts.discard(c["tool_use_id"])
+                err = bool(c.get("is_error"))
+                emit(t="act-end", id=c["tool_use_id"], ok=not err, code=exit_code(c.get("content")) if err else None)
+        if any(c.get("tool_use_id") in st.shell_edits for c in res):
+            reload_shell()
+    elif m.get("type") == "result":
+        st.ok, st.text = not m.get("is_error"), m.get("result", "")
+        if st.text.strip() == st.said:     # the closing message, already in the feed
+            st.text = ""
+
+
 def run_claude(prompt):
     """Stream one Claude Code run into the feed. Returns (ok, files, text)."""
     exe = claude_bin()
@@ -139,36 +403,14 @@ def run_claude(prompt):
     p = subprocess.Popen(cmd, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, env=dict(os.environ, VIBEOS_AGENT="1"))
     p.stdin.write(prompt); p.stdin.close()
-    files, text, ok, said = [], "", False, ""
-    shell_edits = set()     # tool_use ids of edits to shell/, reloaded once they land
+    st = types.SimpleNamespace(files=[], text="", ok=False, said="", shell_edits=set(), acts=set())
     for line in p.stdout:
         try:
             m = json.loads(line)
         except ValueError:
             continue
-        if m.get("type") == "system" and m.get("session_id"):
-            open(SESSION, "w").write(m["session_id"])
-        elif m.get("type") == "assistant":
-            for c in m.get("message", {}).get("content", []):
-                if c.get("type") == "tool_use":
-                    verb, what = describe(c.get("name", ""), c.get("input", {}))
-                    emit(t="tool", verb=verb, what=what)
-                    if verb == "edit" and what and what not in files:
-                        files.append(what)
-                    if verb == "edit" and what.startswith("shell/"):
-                        shell_edits.add(c.get("id"))
-                elif c.get("type") == "text" and c.get("text", "").strip():
-                    said = c["text"].strip()
-                    emit(t="say", text=said)
-        elif m.get("type") == "user":
-            content = m.get("message", {}).get("content", [])
-            if isinstance(content, list) and any(
-                    c.get("type") == "tool_result" and c.get("tool_use_id") in shell_edits for c in content):
-                reload_shell()
-        elif m.get("type") == "result":
-            ok, text = not m.get("is_error"), m.get("result", "")
-            if text.strip() == said:     # the closing message, already in the feed
-                text = ""
+        on_message(m, st)
+    ok, files, text = st.ok, st.files, st.text
     err = p.stderr.read()
     if p.wait() != 0 and not ok:
         raise RuntimeError((err or text or f"claude exited {p.returncode}").strip()[-400:])
@@ -181,6 +423,14 @@ def run_fake(prompt):
     for kind, a, *b in steps:
         time.sleep(0.8)
         emit(t="tool", verb=a, what=b[0]) if kind == "tool" else emit(t="say", text=a)
+    acts = ["bin/vibe open foot", "bin/vibe do youtube.com pause", "bin/vibe focus youtube.com",
+            "bin/vibe eval web:example.com document.title", "bin/vibe agent close 0xabc"]
+    for i, c in enumerate(acts):
+        time.sleep(0.4)
+        aid = f"fake-{time.time():.0f}-{i}"
+        emit(t="act", id=aid, **act_of(c))
+        time.sleep(0.4)
+        emit(t="act-end", id=aid, ok=i != 3, code=1 if i == 3 else None)
     time.sleep(0.8)
     if os.environ.get("VIBEOS_AGENT_FAKE") == "edit":
         with open(os.path.join(REPO, "shell/Theme.qml"), "a") as f:

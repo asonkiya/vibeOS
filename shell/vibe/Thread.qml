@@ -6,11 +6,38 @@ import qs.bodge
 // what each run committed. Newest at the bottom, kept scrolled there.
 ListView {
   id: list
-  model: AgentState.feed
+  model: rows
+  // The feed as rows: what the agent did on the desktop (`act`, its outcome from
+  // `act-end`) is a quiet record; past three in one request the rest fold into
+  // one line until it is clicked.
+  property var opened: ({})                 // ask.at -> true: that request's acts shown in full
+  readonly property var rows: {
+    const f = AgentState.feed, ends = {}, out = [];
+    let lastAsk = null;
+    for (const e of f) { if (e.t === "act-end") ends[e.id] = e; else if (e.t === "ask") lastAsk = e.at; }
+    let ask = null, n = 0, more = null;
+    for (const e of f) {
+      if (e.t === "act-end") continue;
+      if (e.t === "ask") { ask = e.at; n = 0; more = null; }
+      if (e.t !== "act") { out.push(e); continue; }
+      n++;
+      if (n <= 3 || list.opened[ask]) out.push(Object.assign({}, e, { end: ends[e.id] || null, current: ask === lastAsk }));
+      else {
+        if (!more) { more = { t: "acts-more", ask: ask, n: 0, failed: 0 }; out.push(more); }
+        more.n++;
+        if (ends[e.id] && !ends[e.id].ok) more.failed++;    // a failure folded away is still said
+      }
+    }
+    return out;
+  }
   spacing: 6
   boundsBehavior: Flickable.StopAtBounds
-  onCountChanged: Qt.callLater(positionViewAtEnd)
-  onContentHeightChanged: Qt.callLater(positionViewAtEnd)   // a card that grew after it was added
+  onCountChanged: Qt.callLater(toEnd)
+  onContentHeightChanged: Qt.callLater(toEnd)   // a card that grew after it was added
+  // Opening a fold grows the list where it was clicked: stay there, not at the end.
+  property bool hold: false
+  function toEnd(): void { if (!hold) positionViewAtEnd(); }
+  Timer { id: unhold; interval: 400; onTriggered: list.hold = false }
   Component.onCompleted: positionViewAtEnd()
 
   // Empty thread: say what this is for, and offer a few requests to try.
@@ -56,14 +83,14 @@ ListView {
   delegate: Loader {
     required property var modelData
     width: ListView.view.width
-    sourceComponent: ({ ask: askRow, tool: toolRow, say: sayRow, done: doneRow, error: errorRow, undo: undoRow, bodge: bodgeRow })[modelData.t] || null
+    sourceComponent: ({ ask: askRow, tool: toolRow, act: actRow, "acts-more": moreRow, say: sayRow, done: doneRow, error: errorRow, undo: undoRow, bodge: bodgeRow })[modelData.t] || null
     property var e: modelData
   }
 
   footer: Item {
     width: list.width
-    height: AgentState.running ? 28 : 0
-    visible: AgentState.running
+    height: visible ? 28 : 0
+    visible: AgentState.running && AgentState.alive
     Row {
       anchors.verticalCenter: parent.verticalCenter
       spacing: 5
@@ -123,6 +150,40 @@ ListView {
         font { family: Theme.uiFont; pixelSize: Theme.fontSize - 3; bold: e.verb === "edit" }
       }
       Small { width: parent.width - 60; text: e.what; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
+    }
+  }
+  // One thing the agent did on the desktop (vibe, hyprctl, qs): quieter than an
+  // edit, with a mark for how it ended.
+  Component {
+    id: actRow
+    Row {
+      spacing: 8
+      Text {
+        width: 52
+        text: e.cmd
+        color: Theme.subtext; opacity: 0.6          // a record: legible, but under the edits' accent
+        font { family: Theme.uiFont; pixelSize: Theme.fontSize - 3 }
+      }
+      Small { width: parent.width - 60 - mark.width - 8; text: e.what || ""; elide: Text.ElideMiddle; wrapMode: Text.NoWrap; opacity: 0.85 }
+      Small {
+        id: mark
+        wrapMode: Text.NoWrap
+        text: e.end ? (e.end.ok ? "✓" : "✗" + (e.end.code !== null && e.end.code !== undefined ? " " + e.end.code : ""))
+                    : e.current && AgentState.running && AgentState.alive ? "…" : ""
+        color: e.end && !e.end.ok ? Theme.urgent : Theme.subtext
+        opacity: e.end && !e.end.ok ? 1 : 0.7
+      }
+    }
+  }
+  Component {
+    id: moreRow
+    Small {
+      leftPadding: 60
+      textFormat: Text.StyledText          // only the "N failed" words in urgent
+      text: "+ " + e.n + " more on the desktop" + (e.failed ? `, <font color="${Theme.urgent}">${e.failed} failed</font>` : "")
+      color: mh.hovered ? Theme.accent : Theme.subtext
+      HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
+      TapHandler { onTapped: { list.hold = true; unhold.restart(); list.opened = Object.assign({}, list.opened, { [e.ask]: true }); } }
     }
   }
   Component {

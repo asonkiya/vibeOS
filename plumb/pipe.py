@@ -56,9 +56,9 @@ through `vibe triggers`, plumb/triggers.py):
   event NAME                  when something runs `vibe event NAME [TEXT]`
 
 Whose it is: `sh:`, `keys`, `click` and `drag` stages are the owner's, refused when
-the vibe agent runs a bodge. And a bodge only gets its key, its place among the
-verbs and its `when` once
-the owner has kept it: what was kept is remembered by content in
+the vibe agent runs a bodge; so is `paste`, but into a window on the agent's own desktop
+(when what is in front can't be told, refused too). And a bodge only gets its key, its
+place among the verbs and its `when` once the owner has kept it: what was kept is remembered by content in
 ~/.config/vibeos-private/kept-bodges.json, a file the agent can't write, so one
 the agent wrote or changed stays inert until the owner keeps it (the Bodges
 window, or `vibe bodge --keep NAME`). What runs by itself or from a key or verb
@@ -579,8 +579,13 @@ def stage(s, data, bus, named=None):
     if head == "copy":
         mark_copy(data); subprocess.run(["wl-copy"], input=data.encode(), check=True); return data
     if head == "paste":
+        try: win = json.loads(subprocess.run(["hyprctl", "-j", "activewindow"], capture_output=True, text=True, timeout=5).stdout or "{}") or {}
+        except (OSError, ValueError, subprocess.SubprocessError): win = {}
+        # The agent pastes only into its own desktop's windows; when that can't be told, not at all.
+        if os.environ.get("VIBEOS_AGENT") and not (isinstance(win, dict) and (win.get("workspace") or {}).get("name") == "agent"):
+            raise Stop("paste stages are the owner's to run, not the agent's (but into a window on the agent's own desktop)")
         mark_copy(data); subprocess.run(["wl-copy"], input=data.encode(), check=True)
-        cls = (json.loads(subprocess.run(["hyprctl", "-j", "activewindow"], capture_output=True, text=True).stdout or "{}") or {}).get("class", "")
+        cls = win.get("class", "") if isinstance(win, dict) else ""
         term = re.search(r"foot|kitty|alacritty|ghostty|wezterm|terminal", cls, re.I)
         time.sleep(0.15)
         subprocess.run(["wtype", "-M", "ctrl", *(["-M", "shift"] if term else []), "-k", "v", "-m", "ctrl", *(["-m", "shift"] if term else [])])
@@ -725,10 +730,11 @@ def press(lines):
 def copy_mark(t): return hashlib.sha256(t.rstrip("\n").encode()).hexdigest()[:16]
 
 def mark_copy(data):
-    """A bodge that `vibe triggers` started copies something: that copy starts no other bodge."""
-    if not os.environ.get("VIBEOS_TRIGGERED"): return
+    """Our own copy (a `copy` or `paste` stage, a snippet's paste), whoever started the run: it
+    starts no `copy` bodge, which is for what the owner copies by hand. Marks last 10 s."""
     p, now = os.path.join(run_dir(), "bodge-copies"), time.time()
     try:
+        os.makedirs(run_dir(), exist_ok=True)
         old = [l for l in (open(p).read().splitlines() if os.path.exists(p) else []) if now - float(l.split()[0]) < 10]
         with open(p, "w") as f: f.write("\n".join(old + [f"{now:.1f} {copy_mark(data)}"]) + "\n")
     except (OSError, ValueError, IndexError): pass
