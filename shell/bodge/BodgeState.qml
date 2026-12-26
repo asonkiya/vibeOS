@@ -80,6 +80,9 @@ Singleton {
   property string runAt: ""                 // the run shown, by id; "" is the newest
   readonly property var shown: runs.find(r => r.id && r.id === runAt) || runs[0] || (cur && cur.last) || null
   readonly property int shownIndex: Math.max(0, runs.indexOf(shown))
+  // A run of the bodge as it was before a change: its step ids may mean other steps now.
+  readonly property bool shownStale: !!shown && !!shown.digest && !!cur && !!cur.digest && shown.digest !== cur.digest
+  function fits(s): bool { return !!s && (!shownStale || (!!g.nodes[s.id] && !!s.title && g.nodes[s.id].title === s.title)); }
   property var trig: ({})
   property real now: Date.now()
   readonly property bool trigAlive: !!trig.pid && now / 1000 - (trig.beat || 0) < 90
@@ -137,12 +140,12 @@ Singleton {
   function forget(): void { if (pendingRun && pendingRun !== "*" && !runs.some(r => r.id === pendingRun)) pendingRun = ""; }
   function aim(): void {
     if (!pendingRun || !shown || (pendingRun !== "*" && shown.id !== pendingRun)) return;
-    if (shown.failed_at && g.nodes[shown.failed_at]) sel = shown.failed_at;
+    if (shown.failed_at && g.nodes[shown.failed_at] && fits((shown.steps || []).find(s => s.id === shown.failed_at))) sel = shown.failed_at;
     if (cur) pendingRun = "";
   }
-  function when(at: real): string {
+  function when(at: real, secs): string {
     const d = new Date(at * 1000);
-    return (d.toDateString() === new Date().toDateString() ? "today " : Qt.formatDate(d, "d MMM ")) + Qt.formatTime(d, "HH:mm");
+    return (d.toDateString() === new Date().toDateString() ? "today " : Qt.formatDate(d, "d MMM ")) + Qt.formatTime(d, secs ? "HH:mm:ss" : "HH:mm");
   }
   function outcomeOf(r): string {
     if (!r) return "";
@@ -171,14 +174,17 @@ Singleton {
     if (!t) return { text: "Starting to listen.", bad: false };
     if (t.state === "bad-when") { const s = t.say || "its when isn't understood"; return { text: s[0].toUpperCase() + s.slice(1) + (/[.:]$/.test(s) ? "" : "."), bad: true }; }
     const l = t.last, ran = t.fired || (l && l.what === "fired" ? l.at : 0);
+    // Every few seconds or minutes: times to the second, and the next one counted down.
+    const m = /^every\s+(\d+)\s*(s|m)/.exec(b.when), quick = !!m && Number(m[1]) * (m[2] === "m" ? 60 : 1) < 300;
     let s = "Listening; not set off yet.", bad = false;
-    if (l && l.what === "skipped" && l.at > ran) s = "Last didn't run " + when(l.at) + ": " + l.say + ".";
+    if (l && l.what === "skipped" && l.at > ran) s = "Last didn't run " + when(l.at, quick) + ": " + l.say + ".";
     else if (ran) {
       const e = t.ended && t.ended.at >= ran ? t.ended : null, o = e ? e.outcome : "";
-      s = "Last ran " + when(ran) + ", " + (!e ? "still going" : o === "failed" ? "stopped" : o === "refused" ? "not run" : o === "unmet" ? "it didn't apply" : o === "partly" ? "done in part" : o === "done" ? "done" : "ended") + ".";
+      s = "Last ran " + when(ran, quick) + ", " + (!e ? "still going" : o === "failed" ? "stopped" : o === "refused" ? "not run" : o === "unmet" ? "it didn't apply" : o === "partly" ? "done in part" : o === "done" ? "done" : "ended") + ".";
       bad = o === "failed" || o === "refused";
     }
-    return { text: s + (t.next ? " Next " + when(t.next) + "." : ""), bad: bad };
+    const next = !t.next ? "" : quick ? " Next in " + Math.max(1, Math.round(t.next - now / 1000)) + " s." : " Next " + when(t.next) + ".";
+    return { text: s + next, bad: bad };
   }
 
   // --- changing the one on screen ---

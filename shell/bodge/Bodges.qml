@@ -34,13 +34,14 @@ LazyLoader {
     readonly property var ids: Object.keys(BodgeState.g.nodes)
     readonly property var sources: ids.filter(i => !BodgeState.g.wires.some(w => w[1] === i))
     readonly property var shown: BodgeState.shown   // the run the strip shows: the last, or one chosen with [ and ]
-    readonly property var steps: { const m = {}; for (const s of (shown && shown.steps ? shown.steps : [])) m[s.id] = s; return m; }
+    readonly property var steps: { const m = {}; for (const s of (shown && shown.steps ? shown.steps : [])) if (BodgeState.fits(s)) m[s.id] = s; return m; }
     readonly property var node: BodgeState.g.nodes[BodgeState.sel] || null
     readonly property color faint: Qt.alpha(Theme.text, 0.62)
 
     function fit(): void {
       const ns = Object.values(BodgeState.g.nodes);
       off = ns.length ? Qt.point(214 - Math.min(...ns.map(n => n.x)), 78 - Math.min(...ns.map(n => n.y))) : Qt.point(214, 78);
+      reveal(BodgeState.sel);
     }
     readonly property string fitKey: BodgeState.name + ":" + ids.length
     onFitKeyChanged: fit()
@@ -56,9 +57,14 @@ LazyLoader {
     }
     // A graph can be bigger than the canvas: the step chosen is brought into view
     // (and the background drags, and the wheel scrolls).
+    // A window just made has no size until the compositor gives it one (the
+    // step chosen as it opens, from a notification, comes before that): wait.
+    property string revealLater: ""
     function reveal(id: string): void {
       if (!id || (id !== "@" && !BodgeState.g.nodes[id])) return;
       const p = at(id), w = canvasBox.width, h = canvasBox.height;
+      if (w < nw + 48 || h < nh + 144) { revealLater = id; return; }
+      revealLater = "";
       const dx = p.x + nw > w - 24 ? w - 24 - nw - p.x : p.x < 24 ? 24 - p.x : 0;
       const dy = p.y + nh > h - 84 ? h - 84 - nh - p.y : p.y < 60 ? 60 - p.y : 0;
       if (dx || dy) off = Qt.point(off.x + dx, off.y + dy);
@@ -288,6 +294,7 @@ LazyLoader {
               onItemAdded: (i, item) => item.done.connect(() => keys.forceActiveFocus())
               model: BodgeState.g.wires.filter(w => w[1] === BodgeState.sel)
               Row {
+                id: asRow                     // the box below reaches its row by id: a delegate's own members aren't in scope by bare name
                 required property var modelData
                 required property int index
                 signal done()
@@ -307,14 +314,12 @@ LazyLoader {
                     font { family: Theme.font; pixelSize: Theme.fontSize - 1 }
                     Small { anchors.verticalCenter: parent.verticalCenter; visible: !parent.text && !parent.activeFocus; text: "the input" }
                     Keys.onPressed: e => {
-                      const next = e.key === Qt.Key_Tab ? ins.itemAt(index + 1) : null;
-                      if (e.key === Qt.Key_Escape) { text = modelData[2] || ""; done(); }
-                      else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) {
-                        BodgeState.nameWire(modelData[0], modelData[1], text);
-                        if (next) next.grab(); else done();
-                      }
-                      else return;
-                      e.accepted = true;
+                      if (e.key !== Qt.Key_Escape && e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter && e.key !== Qt.Key_Tab) return;
+                      e.accepted = true;              // first: Tab must not also reach the window (next bodge)
+                      const next = e.key === Qt.Key_Tab ? ins.itemAt(asRow.index + 1) : null;
+                      if (e.key === Qt.Key_Escape) text = asRow.modelData[2] || "";
+                      else BodgeState.nameWire(asRow.modelData[0], asRow.modelData[1], text);
+                      if (next) next.grab(); else asRow.done();
                     }
                   }
                 }
@@ -352,6 +357,8 @@ LazyLoader {
         Rectangle {
           id: canvasBox
           anchors { left: parent.left; right: parent.right; top: parent.top; bottom: runs.top }
+          onWidthChanged: if (win.revealLater) win.reveal(win.revealLater)
+          onHeightChanged: if (win.revealLater) win.reveal(win.revealLater)
           color: Theme.crust
           clip: true
           Canvas {
@@ -435,7 +442,7 @@ LazyLoader {
               readonly property var t: win.cur ? BodgeState.trigOf(win.cur.name) : null
               visible: !!win.cur && !!win.cur.when
               x: parent.width - 14; y: 8; width: 6; height: 6; radius: 3
-              color: !win.cur || !win.cur.kept || !BodgeState.trigAlive || (t && t.state !== "listening") ? Theme.urgent : Theme.accent
+              color: !win.cur || !win.cur.kept || !BodgeState.trigAlive || (t && t.state !== "listening") ? Qt.alpha(Theme.text, 0.35) : Theme.accent   // the note says why in words
             }
             TapHandler { onTapped: { BodgeState.sel = "@"; keys.forceActiveFocus(); } }
           }
@@ -450,7 +457,7 @@ LazyLoader {
               x: win.at(modelData).x; y: win.at(modelData).y; width: win.nw; height: win.nh; radius: 10
               color: Theme.surface
               border { width: on || BodgeState.wireTo === modelData ? 2 : 1
-                       color: on ? Theme.accent : BodgeState.wireTo === modelData ? Theme.link : st && st.state === "failed" ? Theme.urgent : Qt.alpha(Theme.text, 0.18) }
+                       color: on ? Theme.accent : BodgeState.wireTo === modelData ? Theme.link : st && st.state === "failed" ? Qt.alpha(Theme.urgent, 0.6) : Qt.alpha(Theme.text, 0.18) }
               Column { x: 11; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 22; spacing: 1
                 Label { width: parent.width; elide: Text.ElideRight; text: nd.n.title || ""; font.weight: Font.DemiBold }
                 Small { width: parent.width; elide: Text.ElideRight; text: nd.n.sub || (nd.n.title && nd.n.stage !== nd.n.title.toLowerCase() ? nd.n.stage : "") } }
@@ -564,9 +571,11 @@ LazyLoader {
           id: runs
           readonly property var r: win.shown
           readonly property string outcome: BodgeState.outcomeOf(r)
-          readonly property bool stale: !!r && !!r.digest && !!win.cur && !!win.cur.digest && r.digest !== win.cur.digest
+          readonly property bool stale: BodgeState.shownStale
+          // As tall as the longest run in the ticks, so [ and ] don't make the graph jump.
+          readonly property int tallest: Math.max(rows.count, ...BodgeState.runs.slice(0, 22).map(x => (x.steps || []).length))
           anchors { left: parent.left; right: parent.right; bottom: tellBox.top }
-          height: 34 + Math.max(1, Math.min(rows.count, 6)) * 21 + 6
+          height: 34 + Math.max(1, Math.min(tallest, 6)) * 21 + 6
           color: Theme.mantle
           Rectangle { width: parent.width; height: 1; color: Qt.alpha(Theme.text, 0.1) }
           Label {
@@ -577,10 +586,10 @@ LazyLoader {
           Small {
             anchors { left: runHead.right; leftMargin: 10; right: parent.right; rightMargin: history.visible ? history.width + 30 : 14; baseline: runHead.baseline }
             elide: Text.ElideRight
-            color: BodgeState.error || runs.outcome === "failed" || runs.outcome === "refused" ? Theme.urgent : win.faint
+            color: BodgeState.error ? Theme.urgent : runs.outcome === "failed" || runs.outcome === "refused" ? Theme.text : win.faint
             text: BodgeState.busy ? "running..." : BodgeState.error ? BodgeState.error
                   : !runs.r ? "It hasn't run since the desktop started"
-                  : BodgeState.runText(runs.r) + (runs.stale ? " (before the bodge was changed)" : "")
+                  : (runs.stale ? "Before the bodge was changed: " : "") + BodgeState.runText(runs.r)
           }
           // A mark for each run kept, oldest on the left; the one shown is underlined.
           Row {
@@ -619,11 +628,11 @@ LazyLoader {
               model: runs.r && runs.r.steps ? runs.r.steps.slice(0, 6) : []
               Rectangle {
                 required property var modelData
-                readonly property var n: BodgeState.g.nodes[modelData.id] || null
+                readonly property var n: BodgeState.fits(modelData) ? BodgeState.g.nodes[modelData.id] || null : null   // a run of an older body keeps its own titles
                 width: parent.width; height: 21
                 color: n && modelData.id === BodgeState.sel ? Qt.alpha(Theme.accent, 0.13) : "transparent"
                 Label { x: 14; width: 150; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
-                        text: parent.n ? parent.n.title || "" : (modelData.title || modelData.id) + " (gone)"
+                        text: parent.n ? parent.n.title || "" : (modelData.title || modelData.id) + (runs.stale && BodgeState.g.nodes[modelData.id] ? "" : " (gone)")
                         color: parent.n ? Theme.text : win.faint
                         font.weight: parent.n && modelData.id === BodgeState.sel ? Font.DemiBold : Font.Normal }
                 Small { x: 174; width: 100; anchors.verticalCenter: parent.verticalCenter; color: modelData.state === "failed" ? Theme.urgent : Theme.subtext
