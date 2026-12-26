@@ -244,8 +244,10 @@ ListView {
             color: Theme.subtext; font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 }
             text: !row.b ? "" : "Starts " + BodgeState.triggerText(row.b) + ". "
                   + (row.b.kept ? "Kept." : "Until you keep it, it runs only when asked to by name.")
-                  + (!row.b.last ? "" : !row.b.last.ok ? " Its last run stopped: " + row.b.last.error + "."
+                  + (!row.b.last ? "" : row.b.last.dry ? BodgeState.dryText(row.b.last)   // a dry run is not proof it works
+                     : !row.b.last.ok ? " Its last run stopped: " + row.b.last.error + "."
                      : row.b.last.steps.every(s => s.state !== "ok") ? " Its last run didn't apply to what was in front." : " Its last run went through.")
+                  + ((n => n ? " The check on save found " + (n === 1 ? "a problem" : n + " problems") + ": open the graph to see." : "")((row.b.findings || []).filter(f => f.level === "problem").length))
           }
           Row {
             visible: !!row.b

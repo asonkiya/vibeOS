@@ -9,7 +9,7 @@ import qs.vibe
 // wired to the next), the chosen step on the right, what the last run gave at
 // each step underneath, and a line to tell vibe what to change. Keyboard
 // first: h j k l move between steps, a adds one after, w wires, d deletes,
-// Return edits, r runs, u undoes. The mouse drags steps, and drags a wire from
+// Return edits, r runs, t tries it (a dry run), u undoes. The mouse drags steps, and drags a wire from
 // a step's right-hand dot onto another step. Every change saves at once
 // (BodgeState); the work itself is plumb/pipe.py's.
 LazyLoader {
@@ -104,6 +104,26 @@ LazyLoader {
       width: Math.max(17, kt.implicitWidth + 10); height: 17; radius: 5; color: Qt.alpha(Theme.text, 0.13)
       Text { id: kt; anchors.centerIn: parent; text: parent.k; color: Theme.text; font { family: Theme.uiFont; pixelSize: Theme.fontSize - 2; weight: Font.DemiBold } }
     }
+    // What the check on save found: a sentence each, after a dot of its level
+    // (a problem in urgent, worth knowing faint; the words stay plain).
+    component Findings: Column {
+      id: fds
+      property string at
+      readonly property var fs: BodgeState.findingsOf(at)
+      visible: fs.length > 0
+      width: parent ? parent.width : 200; spacing: 4
+      Repeater {
+        model: fds.fs
+        Item {
+          required property var modelData
+          width: fds.width; height: ft.implicitHeight
+          Rectangle { y: 5; width: 6; height: 6; radius: 3; color: parent.modelData.level === "problem" ? Theme.urgent : Qt.alpha(Theme.text, 0.45) }
+          Small { id: ft; x: 13; width: parent.width - 13; wrapMode: Text.Wrap; color: Theme.text; textFormat: Text.StyledText
+                  text: { const t = parent.modelData.say || "", h = t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/`([^`]+)`/g, "<font face=\"" + Theme.font + "\">$1</font>");
+                          return (parent.modelData.level === "problem" ? "Problem: " : "Worth knowing: ") + h + (/[.:!?]$/.test(t) ? "" : "."); } }
+        }
+      }
+    }
     component Btn: Rectangle {
       id: btn
       property string label
@@ -187,6 +207,7 @@ LazyLoader {
           else if (k === "m" && win.node && ins.count) ins.itemAt(0).grab();
           else if ((k === "d" || k === "x") && win.node) S.removeNode(S.sel);
           else if (k === "r" && S.name) S.run(S.name, false);
+          else if (k === "t" && S.name) S.run(S.name, false, "window", true);
           else if (k === "u") S.undoLast();
           else if (k === "n") S.create();
           else if (k === "K" && win.cur && !win.cur.kept) S.keepIt(S.name);
@@ -228,8 +249,9 @@ LazyLoader {
                   Small {
                     id: tag; anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                     width: Math.min(implicitWidth, parent.width - 30 - Math.min(lbl.implicitWidth, parent.width * 0.6)); elide: Text.ElideRight   // the name keeps its room
-                    text: modelData.broken ? "broken" : !modelData.kept ? "not kept" : modelData.failing ? "failing" : win.triggerText(modelData)
-                    color: modelData.broken || !modelData.kept || modelData.failing ? Theme.accent : win.faint
+                    readonly property bool mend: (modelData.findings || []).some(f => f.level === "problem")
+                    text: modelData.broken ? "broken" : !modelData.kept ? "not kept" : modelData.failing ? "failing" : mend ? "check it" : win.triggerText(modelData)
+                    color: modelData.broken || !modelData.kept || modelData.failing || mend ? Theme.accent : win.faint
                   }
                   HoverHandler { id: ih }
                   TapHandler { onTapped: { BodgeState.show(modelData.name); keys.forceActiveFocus(); } }
@@ -262,6 +284,7 @@ LazyLoader {
           Column { width: parent.width; spacing: 2
             Label { text: "When it runs"; font { pixelSize: Theme.fontSize + 2; weight: Font.DemiBold } }
             Small { width: parent.width; wrapMode: Text.Wrap; text: "Always by its name, from Spotlight or `vibe run`. A key or a kind of thing makes it quicker to reach." } }
+          Findings { at: "@" }
           Field { id: titleField; label: "Name"; value: win.cur ? win.cur.title : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("title", t) }
           Field { label: "Key"; hint: "SUPER + F6"; value: win.cur ? win.cur.key : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("key", t) }
           Field { label: "Offer it for"; hint: "url, file, text, any..."; value: win.cur ? win.cur.on : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setMeta("on", t) }
@@ -285,6 +308,7 @@ LazyLoader {
             Label { text: win.node ? win.node.title : ""; font { pixelSize: Theme.fontSize + 2; weight: Font.DemiBold } }
             Small { width: parent.width; wrapMode: Text.Wrap
                     text: { const c = win.node && BodgeState.catalog.find(c => c.title === win.node.title); return c ? c.hint : win.node && /^do /.test(win.node.stage) ? "An action of something open" : ""; } } }
+          Findings { at: win.node ? BodgeState.sel : "" }
           Field { id: stageField; label: "Step"; mono: true; value: win.node ? win.node.stage : ""; onDone: keys.forceActiveFocus(); onCommit: t => BodgeState.setStage(BodgeState.sel, t) }
           Column { width: parent.width; spacing: 4
             Head { text: "Comes in from" }
@@ -341,10 +365,11 @@ LazyLoader {
             readonly property var st: win.steps[BodgeState.sel] || null
             visible: !!st
             width: parent.width; spacing: 4
-            Head { text: BodgeState.shownIndex > 0 ? "That run" : "Last time" }
+            Head { text: win.shown && win.shown.dry ? "In the dry run" : BodgeState.shownIndex > 0 ? "That run" : "Last time" }
             Small { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 9; elide: Text.ElideRight
                     color: parent.st && parent.st.state === "failed" ? Theme.urgent : Theme.text
                     text: !parent.st ? "" : parent.st.state === "failed" ? parent.st.error : parent.st.state === "skipped" ? "Not reached"
+                          : parent.st.state === "would" ? "Not done: it " + (parent.st.would || "would act") + "." + (parent.st.note ? " " + parent.st.note[0].toUpperCase() + parent.st.note.slice(1) + "." : "")
                           : parent.st.state === "unmet" ? "It didn't apply, so what follows was left out"
                           : (parent.st.out !== undefined ? parent.st.out : "From a chat app: not kept (" + parent.st.size + ")") } }
         }
@@ -403,13 +428,14 @@ LazyLoader {
             x: 24; y: 18; spacing: 10
             Label { text: win.cur ? win.cur.title : "No bodges yet"; font { pixelSize: Theme.fontSize + 4; weight: Font.DemiBold } }
             Small { anchors.baseline: parent.children[0].baseline
-                    text: !win.cur ? "Press n for a new one, or ask vibe for one" : win.cur.broken ? win.cur.broken : BodgeState.busy ? "running" : win.cur.macro ? "a recorded macro" : "" }
+                    text: !win.cur ? "Press n for a new one, or ask vibe for one" : win.cur.broken ? win.cur.broken : BodgeState.busy ? (BodgeState.busyDry ? "trying it" : "running") : win.cur.macro ? "a recorded macro" : "" }
           }
           Row {
             anchors { right: parent.right; rightMargin: 16 }
             y: 16; spacing: 6
             visible: !!win.cur
             Btn { label: "Run"; k: "r"; primary: true; onClicked: BodgeState.run(BodgeState.name, false) }
+            Btn { label: "Dry run"; k: "t"; onClicked: BodgeState.run(BodgeState.name, false, "window", true) }
             Btn { label: "Add a step"; k: "a"; onClicked: { BodgeState.mode = "add"; } }
             Btn { label: "Delete"; k: "D"; onClicked: BodgeState.remove(BodgeState.name) }
           }
@@ -444,6 +470,12 @@ LazyLoader {
               x: parent.width - 14; y: 8; width: 6; height: 6; radius: 3
               color: !win.cur || !win.cur.kept || !BodgeState.trigAlive || (t && t.state !== "listening") ? Qt.alpha(Theme.text, 0.35) : Theme.accent   // the note says why in words
             }
+            Rectangle {
+              readonly property string lv: BodgeState.worst("@")
+              visible: lv !== ""
+              x: parent.width - (win.cur && win.cur.when ? 28 : 14); y: 8; width: 6; height: 6; radius: 3   // apart from the listening dot
+              color: lv === "problem" ? Theme.urgent : Qt.alpha(Theme.text, 0.45)
+            }
             TapHandler { onTapped: { BodgeState.sel = "@"; keys.forceActiveFocus(); } }
           }
           Repeater {
@@ -457,10 +489,18 @@ LazyLoader {
               x: win.at(modelData).x; y: win.at(modelData).y; width: win.nw; height: win.nh; radius: 10
               color: Theme.surface
               border { width: on || BodgeState.wireTo === modelData ? 2 : 1
-                       color: on ? Theme.accent : BodgeState.wireTo === modelData ? Theme.link : st && st.state === "failed" ? Qt.alpha(Theme.urgent, 0.6) : Qt.alpha(Theme.text, 0.18) }
-              Column { x: 11; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 22; spacing: 1
+                       color: on ? Theme.accent : BodgeState.wireTo === modelData ? Theme.link : st && st.state === "failed" ? Qt.alpha(Theme.urgent, 0.6)
+                            : st && st.state === "would" ? Qt.alpha(Theme.link, 0.6) : Qt.alpha(Theme.text, 0.18) }
+              Column { x: 11; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 30; spacing: 1
                 Label { width: parent.width; elide: Text.ElideRight; text: nd.n.title || ""; font.weight: Font.DemiBold }
                 Small { width: parent.width; elide: Text.ElideRight; text: nd.n.sub || (nd.n.title && nd.n.stage !== nd.n.title.toLowerCase() ? nd.n.stage : "") } }
+              // What the check on save found here (the inspector says it in words).
+              Rectangle {
+                readonly property string lv: BodgeState.worst(nd.modelData)
+                visible: lv !== ""
+                x: parent.width - 14; y: 8; width: 6; height: 6; radius: 3
+                color: lv === "problem" ? Theme.urgent : Qt.alpha(Theme.text, 0.45)
+              }
               MouseArea {
                 anchors.fill: parent
                 drag.target: parent; drag.threshold: 4
@@ -507,7 +547,7 @@ LazyLoader {
             spacing: 14
             Small { visible: BodgeState.mode === "wire"; color: Theme.accent; text: "Wire to: move with h j k l, Return to join or part, Escape to leave" }
             Repeater {
-              model: BodgeState.mode === "wire" || !win.cur ? [] : [["h j k l", "move"], ["a", "add after"], ["w", "wire"], ["d", "delete"], ["Return", "edit"], ["u", "undo"], ["Space", "tell vibe"]]
+              model: BodgeState.mode === "wire" || !win.cur ? [] : [["h j k l", "move"], ["a", "add after"], ["w", "wire"], ["d", "delete"], ["Return", "edit"], ["t", "dry run"], ["u", "undo"], ["Space", "tell vibe"]]
               Row { required property var modelData; spacing: 5; Key { k: modelData[0] } Small { text: modelData[1] } }
             }
           }
@@ -580,14 +620,15 @@ LazyLoader {
           Rectangle { width: parent.width; height: 1; color: Qt.alpha(Theme.text, 0.1) }
           Label {
             id: runHead; x: 14; y: 9
-            text: BodgeState.error && !BodgeState.busy ? "Not done" : BodgeState.shownIndex > 0 ? "Run " + (BodgeState.shownIndex + 1) + " of " + BodgeState.runs.length : "Last run"
+            readonly property string which: BodgeState.shownIndex > 0 ? " " + (BodgeState.shownIndex + 1) + " of " + BodgeState.runs.length : ""
+            text: BodgeState.error && !BodgeState.busy ? "Not done" : runs.r && runs.r.dry ? "Dry run" + which : which ? "Run" + which : "Last run"
             font.weight: Font.DemiBold
           }
           Small {
             anchors { left: runHead.right; leftMargin: 10; right: parent.right; rightMargin: history.visible ? history.width + 30 : 14; baseline: runHead.baseline }
-            elide: Text.ElideRight
+            elide: Text.ElideRight; maximumLineCount: 1
             color: BodgeState.error ? Theme.urgent : runs.outcome === "failed" || runs.outcome === "refused" ? Theme.text : win.faint
-            text: BodgeState.busy ? "running..." : BodgeState.error ? BodgeState.error
+            text: BodgeState.busy ? (BodgeState.busyDry ? "trying it..." : "running...") : BodgeState.error ? BodgeState.error.trim().split("\n").pop()   // a crash's last line says what
                   : !runs.r ? "It hasn't run since the desktop started"
                   : (runs.stale ? "Before the bodge was changed: " : "") + BodgeState.runText(runs.r)
           }
@@ -607,9 +648,11 @@ LazyLoader {
                   readonly property string o: BodgeState.outcomeOf(modelData)
                   readonly property bool on: !!win.shown && modelData.id === win.shown.id   // modelData is a copy
                   width: 4; height: 15
-                  Rectangle {
+                  Rectangle {   // a dry run is only an outline: nothing was done
+                    readonly property color c: parent.o === "failed" || parent.o === "refused" ? Theme.urgent : parent.o === "unmet" ? Qt.alpha(Theme.text, 0.25) : Qt.alpha(Theme.text, 0.55)
                     width: 4; height: 10; radius: 1.5
-                    color: parent.o === "failed" || parent.o === "refused" ? Theme.urgent : parent.o === "unmet" ? Qt.alpha(Theme.text, 0.25) : Qt.alpha(Theme.text, 0.55)
+                    color: parent.modelData.dry ? "transparent" : c
+                    border { width: parent.modelData.dry ? 1 : 0; color: c }
                     opacity: parent.on || th.hovered ? 1 : 0.8
                   }
                   Rectangle { visible: parent.on; y: 13; width: 4; height: 2; radius: 1; color: Theme.accent }
@@ -635,11 +678,14 @@ LazyLoader {
                         text: parent.n ? parent.n.title || "" : (modelData.title || modelData.id) + (runs.stale && BodgeState.g.nodes[modelData.id] ? "" : " (gone)")
                         color: parent.n ? Theme.text : win.faint
                         font.weight: parent.n && modelData.id === BodgeState.sel ? Font.DemiBold : Font.Normal }
-                Small { x: 174; width: 100; anchors.verticalCenter: parent.verticalCenter; color: modelData.state === "failed" ? Theme.urgent : Theme.subtext
+                Small { x: 174; width: 100; anchors.verticalCenter: parent.verticalCenter
+                        color: modelData.state === "failed" ? Theme.urgent : modelData.state === "would" ? Theme.link : Theme.subtext
                         text: modelData.state === "ok" ? modelData.size || "" : modelData.state === "unmet" ? "didn't apply" : modelData.state }
                 Small { x: 284; width: parent.width - 284 - 70; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
-                        text: (modelData.state === "failed" ? modelData.error || "" : modelData.out !== undefined ? modelData.out : modelData.state === "ok" ? "not kept" : "").replace(/\s+/g, " ") }
-                Small { anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } text: modelData.ms !== undefined ? (modelData.ms / 1000).toFixed(1) + " s" : "" }
+                        color: modelData.state === "would" ? Theme.link : Qt.alpha(Theme.text, 0.62)
+                        text: (modelData.state === "failed" ? modelData.error || "" : modelData.state === "would" ? (modelData.would || "").replace(/^would /, "")   // the column before says "would"
+                               : modelData.out !== undefined ? modelData.out : modelData.state === "ok" ? "not kept" : "").replace(/\s+/g, " ") }
+                Small { anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } text: modelData.ms !== undefined && modelData.state !== "would" ? (modelData.ms / 1000).toFixed(1) + " s" : "" }
                 TapHandler { onTapped: if (parent.n) BodgeState.sel = modelData.id }
               }
             }

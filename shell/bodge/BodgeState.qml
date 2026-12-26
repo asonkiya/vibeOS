@@ -32,6 +32,7 @@ Singleton {
   property string wireTo: ""
   onModeChanged: if (mode !== "wire") wireTo = ""
   property bool busy: false                 // a run is going
+  property bool busyDry: false              // and it is a dry run
   property var undo: []                     // earlier bodies of this bodge, as JSON
   property string error: ""
 
@@ -156,11 +157,18 @@ Singleton {
   // One run in a line: when, how long, what set it off, how it went.
   function runText(r): string {
     if (!r) return "";
-    const o = outcomeOf(r);
-    const how = o === "done" ? "every step passed" : o === "partly" ? "done, though part of it didn't apply" : o === "unmet" ? "it didn't apply"
+    const o = outcomeOf(r), n = (r.steps || []).filter(s => s.state === "would").length;
+    const how = r.dry && o !== "failed" && o !== "refused" ? "nothing was done; " + n + " step" + (n === 1 ? "" : "s") + " would act"
+              : o === "done" ? "every step passed" : o === "partly" ? "done, though part of it didn't apply" : o === "unmet" ? "it didn't apply"
               : o === "refused" ? "not run: " + (r.error || "")
               : (r.failed_title ? "stopped at " + r.failed_title + ": " : "stopped: ") + (r.error || "");
-    return [when(r.at), ((r.ms || 0) / 1000).toFixed(1) + " s", r.by || "", how].filter(x => x).join(", ");
+    return [when(r.at), ((r.ms || 0) / 1000).toFixed(1) + " s", (r.by || "").replace(/, a dry run$/, ""), how].filter(x => x).join(", ");   // the strip's head says "Dry run"
+  }
+  // A dry run in a sentence, for the HUD's card: nothing was done, so it proves nothing about the real thing.
+  function dryText(r): string {
+    const n = (r.steps || []).filter(s => s.state === "would").length, o = outcomeOf(r);
+    if (o === "failed" || o === "refused") return " Tried as a dry run, which stopped" + (r.failed_title ? " at " + r.failed_title : "") + ": " + (r.error || "") + ".";
+    return " Tried as a dry run: nothing was done; " + n + " step" + (n === 1 ? "" : "s") + " would act. It hasn't run for real since.";
   }
   // The line under "By itself": whether it is listening, what it last did or
   // didn't do and why, and when it next goes. `bad`: nothing can run by itself,
@@ -186,6 +194,11 @@ Singleton {
     const next = !t.next ? "" : quick ? " Next in " + Math.max(1, Math.round(t.next - now / 1000)) + " s." : " Next " + when(t.next) + ".";
     return { text: s + next, bad: bad };
   }
+
+  // What `vibe bodge` found when it was saved (plumb/doctor.py): for a step by
+  // its id, or for "@", the trigger ("" is the whole bodge, shown there too).
+  function findingsOf(id: string): var { return (cur && cur.findings || []).filter(f => f.step === id || (id === "@" && f.step === "")); }
+  function worst(id: string): string { const f = findingsOf(id); return f.some(x => x.level === "problem") ? "problem" : f.length ? "note" : ""; }
 
   // --- changing the one on screen ---
   function body(): var {
@@ -282,14 +295,16 @@ Singleton {
   }
   // `kept`: only if the owner has kept it as it is now (Spotlight); the window and the card run what is shown.
   // `from` says where it was started, for the run's record (`vibe run --from`).
-  function run(n: string, kept: bool, from): void {
+  // `dry`: steps that only read or transform run, the rest say what they would do.
+  function run(n: string, kept: bool, from, dry): void {
     if (busy) return;
-    busy = true; error = ""; runErr = false;
+    busy = true; busyDry = !!dry; error = ""; runErr = false;
     if (n === name) runAt = "";
     runFrom = Date.now(); runName = n; runErr = false;
-    const src = from || (kept ? "spotlight" : "window"), shuts = hands(n);
+    const src = from || (kept ? "spotlight" : "window"), shuts = !dry && hands(n);
     // The window shuts to let keys and clicks reach the app, so its strip can't show a failure: `--tell` notifies.
-    const cmd = [vibe, "run", "--from", src].concat(shuts && src === "window" ? ["--tell"] : [], kept ? ["--kept"] : [], [n]);
+    const cmd = dry ? [vibe, "run", "--dry", "--from", src, n]
+              : [vibe, "run", "--from", src].concat(shuts && src === "window" ? ["--tell"] : [], kept ? ["--kept"] : [], [n]);
     if (shuts) { open = false; later.cmd = cmd; later.start(); }
     else runner.exec({ command: cmd });
   }
@@ -354,9 +369,11 @@ Singleton {
     function cancelRecording(): void { if (root.recording) root.stopRecording(false, false); }
     function openRun(name: string, run: string): void { root.openRun(name, run); }
     function stepRun(by: int): void { root.stepRun(by); }
+    function dryRun(name: string): void { root.run(name, false, "window", true); }
     function state(): string {
       return JSON.stringify({ open: root.open, name: root.name, sel: root.sel, mode: root.mode, wireTo: root.wireTo, wires: root.g.wires.length, busy: root.busy, error: root.error, recording: root.recording,
                               run: root.shown && root.shown.id ? root.shown.id : "", runs: root.runs.length, triggers: root.trigAlive,
+                              findings: root.cur && root.cur.findings ? root.cur.findings.length : 0, dry: !!(root.shown && root.shown.dry),
                               recorded: root.recorded.length, bodges: root.list.map(b => ({ name: b.name, kept: b.kept, steps: Object.keys(b.graph.nodes).length })) });
     }
   }

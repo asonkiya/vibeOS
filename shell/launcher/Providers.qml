@@ -13,6 +13,7 @@ import qs.bodge
 //   { title, subtitle, tag, run: function, icon? (an icon name, shown instead of the tag) }
 // Add a source by adding a property here and listing it in `all`.
 Singleton {
+  id: root
   readonly property var apps: DesktopEntries.applications.values
     .filter(e => !e.noDisplay)
     .map(e => ({ title: e.name, subtitle: e.comment || e.genericName || "", tag: "app", icon: e.icon,
@@ -93,5 +94,40 @@ Singleton {
     .concat(BodgeState.list.filter(b => b.kept && !b.broken).map(b => ({
       title: b.title, subtitle: (b.macro ? "macro" : "bodge") + (b.pipe ? "  ·  " + b.pipe.slice(0, 70) : ""), tag: "run", glyph: "\uf0d0", boost: -1,
       run: () => BodgeState.run(b.name, true) })))
+  // "What does this key do?": a chord typed into Spotlight ("super b", "key ctrl
+  // shift v") is answered by `vibe key` (plumb/keys.py): the desktop's own
+  // shortcuts, the shared verbs, bodges and the vim layer. Launcher.qml sets
+  // keyQuery and puts these rows first.
+  property string keyQuery: ""
+  property var keyAnswer: null              // vibe key's JSON; shown only while `asked` is what the field says
+  // "key ANYTHING" always asks; otherwise it must start with a modifier (the names keys.py knows).
+  readonly property var chordLike: /^\s*(?:key\s+\S.*|(?:(?:super|cmd|win|meta|logo|mod4|ctrl|control|alt|option|mod1|shift)\b[\s+]*)+\S+\s*)$/i
+  function keyText(t: string): string { return t.trim().replace(/^key\s+/i, "").replace(/\s+/g, " "); }
+  onKeyQueryChanged: if (chordLike.test(keyQuery)) keyWait.restart(); else { keyWait.stop(); keyAnswer = null; }
+  Timer { id: keyWait; interval: 80; onTriggered: { keyProc.asking = root.keyText(root.keyQuery); keyProc.running = false; keyProc.running = true; } }
+  Process {
+    id: keyProc
+    property string asking: ""
+    command: [Quickshell.shellDir + "/../bin/vibe", "key", "--json", "--", asking]
+    stdout: StdioCollector { onStreamFinished: { try { root.keyAnswer = JSON.parse(text); } catch (e) {} } }   // tagged with what it was asked: `asked`
+  }
+  function keyHelp(text) {
+    const a = keyAnswer, q = keyText(text);
+    if (!a || a.asked !== q || !chordLike.test(text)) return [];
+    const cap = t => t ? t[0].toUpperCase() + t.slice(1) : "";
+    const row = (title, subtitle, run) => ({ title: title, subtitle: subtitle, tag: "key", glyph: "\uf11c", run: run });
+    const sheet = () => SystemState.shortcutsOpen = true;
+    // "super market" looks like a chord too: say it isn't a key only when asked with "key".
+    if (!a.ok) return /^\s*key\s/i.test(text) ? [row("Not a key: " + q, (a.error || "").replace(/^`[^`]*` isn't a key: /, ""), sheet)] : [];
+    if (a.free || !(a.uses || []).length) return [row(a.said + " is free", "no shortcut, bodge or shared verb uses it", sheet)];
+    // A bind of the desktop's the shortcut sheet doesn't describe: vibe key says only "a desktop shortcut".
+    const bare = u => u.from === "desktop" && /^a desktop shortcut$/i.test(u.what || "");
+    return a.uses.slice(0, 3).map(u => bare(u) ? row(a.said + " is a desktop shortcut", "the desktop's own, in compositor/hyprland.lua; the shortcut sheet doesn't list it", sheet)
+      : u.from === "bodge"
+      ? row(cap(u.title || u.name || u.what), a.said + "  ·  the bodge " + u.name + (u.kept ? "" : ", not kept, so the key does nothing yet") + (u.last ? "  ·  last " + u.last : ""), () => BodgeState.show(u.name))
+      : row(cap(u.what) || a.said, a.said + "  ·  " + (u.from === "verb" ? "a shared verb" + (u.now && u.now.what ? ", here " + u.now.what : "")
+                                       : u.from === "vim" ? "the vim layer, in Normal mode" + (u.active ? " (on now)" : "") : "the desktop's own"), sheet));
+  }
+
   readonly property var all: [...page, ...commands, ...workspaces, ...surfaces, ...later, ...bodges, ...apps]
 }

@@ -65,6 +65,11 @@ waits for the owner to keep it there (or in the Bodges window, Super+B) before i
 run `sh:`, `keys`, `click` or `drag` steps: say so in your last line. Why one did or didn't run: `bin/vibe bodge --log NAME [RUN]`
 (its last runs, then one run's steps; what each step gave only for runs of yours, the owner's show states and sizes) and `bin/vibe triggers --status` / `bin/vibe triggers --log [NAME]` (the daemon behind `when`,
 what it started and what it let go and why). Never run a bare `bin/vibe triggers`: that is the daemon itself, the shell's to start.
+Saving a bodge prints what is wrong with it or worth knowing (`problem` or `worth knowing`, the step's id, then a sentence):
+mend the problems and save again (`bin/vibe bodge --check NAME` asks again). Try it with `bin/vibe run --dry NAME [INPUT]`
+before you ask the owner to keep it: steps that only read or transform run (an `llm` too, unless what it gets is a chat app's or a private window's), the rest say what they would do,
+and nothing is done; this works for `sh:` and `keys` steps too. Before giving one a key, `bin/vibe key CHORD` says what that
+key does now and `bin/vibe key --free` lists free ones; a key the desktop, a shared verb or another bodge has is refused.
 Finish with one or two plain sentences saying what changed."""
 
 

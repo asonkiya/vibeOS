@@ -75,6 +75,12 @@ does it go into an error or a notification, of: what a chat app said; what a `se
 manager marked secret; the bodge's own input when it came from a verb, a key, Spotlight or a
 trigger while a private window or a chat app was in front; and anything made from these.
 `vibe bodge --log NAME` reads it (under the agent: sizes only, but for the agent's own runs).
+
+A dry run (`vibe run --dry`) does nothing: steps that only read or transform run (`effect`;
+a `do` whose action kinds.json marks `"reads": true`; an `llm` unless --no-llm), the others
+and what hangs on what they would give say what they would do (`would`). It is recorded,
+marked `dry`, and never told. Saving checks a bodge (plumb/doctor.py) and refuses a key the
+desktop, a shared verb or another bodge has (plumb/keys.py).
 """
 import fcntl, hashlib, json, os, re, shlex, shutil, subprocess, sys, time, types, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -143,22 +149,28 @@ def owners_only(p):
 def kept_path():
     return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "vibeos-private", "kept-bodges.json")
 
-def _digest(b, v):
+def _digest(b, v, raw=False):
+    import keys
     g = graph(b)
-    what = {"nodes": {i: n["stage"] for i, n in g["nodes"].items()}, "wires": g["wires"], "on": b.get("on", ""), "key": b.get("key", "")}
+    what = {"nodes": {i: n["stage"] for i, n in g["nodes"].items()}, "wires": g["wires"], "on": b.get("on", ""), "key": b.get("key", "") if raw else keys.canon(b.get("key", ""))}
     if b.get("when"): what["when"] = b["when"]
     if v == 2: what["order"] = order(g)[0]        # where steps are drawn picks which side effect comes first
     return hashlib.sha256(json.dumps(what, sort_keys=True).encode()).hexdigest()[:24]
 
 def digest(b):
     """What a bodge does, without how it is drawn or titled; "" for one that doesn't hold together.
-    "2.": the order counts (before, kept entries had no prefix: tidy() moves them over once)."""
+    "2.": the order counts (before, kept entries had no prefix: tidy() moves them over once). The
+    key as a chord (keys.canon): `super+f9` and `SUPER + F9` are one key, kept either way."""
     try: return "2." + _digest(b, 2)
     except Exception: return ""
 
 def matches(k, b):
     d = digest(b)
-    return bool(d) and k == d
+    if not d or not isinstance(k, str): return False
+    if k == d: return True
+    # Kept before keys were written one way: the same bodge with its key as it was written then.
+    try: return bool(b.get("key")) and k == "2." + _digest(b, 2, raw=True)
+    except Exception: return False
 
 def kept_list():
     try: k = json.load(open(kept_path(), encoding="utf-8"))
@@ -184,15 +196,18 @@ def tidy(d, prune=True):
         if not isinstance(v, str) or (prune and n not in d): continue
         if not v.startswith("2."):
             if n not in d: continue
-            try: v1 = _digest(d[n], 1)
+            try: v1 = _digest(d[n], 1, raw=True)
             except Exception: continue
             if v != v1: continue
             v = digest(d[n])
+        elif n in d and v != digest(d[n]) and matches(v, d[n]): v = digest(d[n])      # its key as it was written: now as a chord
         new[n] = v
     if new != k: write_kept(new)
 
-def keep(name, want=None):
-    """The owner's yes. `want`: the digest of what they were shown; refused if it changed since."""
+def keep(name, want=None, clash_ok=False):
+    """The owner's yes. `want`: the digest of what they were shown; refused if it changed since.
+    Refused too if its key is the desktop's, a shared verb's or another kept bodge's: keeping
+    never takes a key (`clash_ok`: a save that left an old bodge's key as it was)."""
     if os.environ.get("VIBEOS_AGENT"): raise Stop("keeping a bodge is the owner's to do")
     d = read_saved()
     if not d or name not in d: raise Stop(f"no bodge named {name}")
@@ -203,6 +218,12 @@ def keep(name, want=None):
     if d[name].get("when"):
         import triggers
         triggers.parse(d[name]["when"])
+    if d[name].get("key") and not clash_ok:
+        import keys
+        others = set(live(d)) - {name}
+        _, fs = keys.check_key(d[name]["key"], name, d, keys.desk_table(d=d), kept=others)
+        bad = [x for x in fs if x.get("refuse") and x["code"] in ("key-desktop", "key-verb", "key-bodge")]
+        if bad: raise Stop(f"{name} isn't kept: {bad[0]['say'].split('. Pick another')[0].split(': pick another')[0]}. Change its key first (`vibe key --free` lists free ones)")
     if d[name].pop("previous", None) is not None: write(d)     # kept as it is now: no going back
     k = kept_list(); k[name] = dg
     write_kept(k); tidy(d)
@@ -285,6 +306,77 @@ def describe(s):
     title = next((c[1] for c in CATALOG if c[0].split(" ")[0].rstrip() == head), head.capitalize())
     return {"title": title, "sub": rest}
 
+# --- what a step does to the world: a dry run runs what only reads or transforms --------
+PASSES = {"copy", "paste", "save", "append", "open", "ask", "notify", "focus", "wait", "keys", "click", "drag"}      # output = input
+_kinds = [None]
+def kinds_table():
+    """shell/bus/kinds.json: an action marked "reads": true only reads (a dry run does it)."""
+    if _kinds[0] is None:
+        try: k = json.load(open(os.path.join(plumb.REPO, "shell", "bus", "kinds.json"), encoding="utf-8"))
+        except (OSError, ValueError): k = {}
+        _kinds[0] = {n: v for n, v in k.items() if isinstance(v, dict) and not n.startswith("_")} if isinstance(k, dict) else {}
+    return _kinds[0]
+
+OWN_KINDS = ("native", "terminal", "chat", "chapter")     # served by our own code (apps/, bus/mod-runtime.js): only their marks are believed
+
+def kind_of(ref, bus=None):
+    k = (bus.kind(ref) if bus and hasattr(bus, "kind") else "") or ""
+    return k or ("terminal" if ref.startswith("tmux:") else "chat" if chat_host(ref) else "")
+
+def effect(s, bus=None):
+    """"pure" (only works on the text), "reads" (looks at something) or "acts"."""
+    head = head_of(s)
+    if head == "text" or (head == "only" and not re.match(r"only (not )?on ", s)) or head == "llm": return "pure"
+    if head in ("selection", "clipboard", "read", "only"): return "reads"
+    if head == "do":
+        try: w = shlex.split(s.partition(" ")[2])
+        except ValueError: return "acts"
+        k = kind_of(w[0], bus) if len(w) >= 2 else ""
+        if w and w[0].startswith("web:") or k == "terminal" and "." in w[0] and not w[0].startswith("tmux:"): k = ""      # a page saying it is one
+        if k in OWN_KINDS and ((kinds_table().get(k) or {}).get("actions") or {}).get(w[1], {}).get("reads") is True: return "reads"
+    return "acts"
+
+def would(s, what, quiet=False, bus=None, named=None, data=None, after=None):
+    """What an acting step would do, in a dry run. `what`: how much it gets, or whose it is;
+    `data`: the input when it is known (None: not known); `after`: a Go to before it, not done."""
+    head, rest = head_of(s), (s[3:] if s.startswith("sh:") else s.partition(" ")[2]).strip()
+    named, known = named or {}, data is not None and not quiet
+    def where(p):
+        if quiet or (data is None and "{input}" in p): return p
+        p = path(fill(p, data or "", named, True)); h = os.path.expanduser("~")
+        return "~" + p[len(h):] if p.startswith(h + os.sep) else p
+    if head == "copy": t = f"would put {what} on the clipboard"
+    elif head == "paste":
+        app = ""
+        try: app = (bus.front() if bus else {}).get("app", "")
+        except Exception: pass
+        t = f"would paste {what} into " + (f"{after} (after the Go to)" if after else "the window in front" + (f" (now: {app})" if app else ""))
+    elif head in ("save", "append"): t = f"would {'write' if head == 'save' else 'add'} {what} to {where(rest)}"
+    elif head == "open":
+        th = plumb.classify(data, None) if data and not quiet else None
+        vs = plumb.verbs(th) if th else []
+        v = next((x for x in vs if x["id"] == rest), vs[0] if vs and not rest else None)
+        t = f"would open it as a {th['kind']}: {v['label'] if v else 'nothing to do with it' + (' called ' + rest if rest else '')}" if th else f"would open {what} as what it is" + (f" ({rest})" if rest else "")
+    elif head == "ask": t = f"would hand {what} to the vibe HUD" + (f", asking: {rest[:80]}" if rest else "")
+    elif head == "notify": t = "would show a notification: " + ((fill(rest, data, named) if known else rest)[:80] or "vibe")
+    elif head == "focus": t = f"would bring {rest} to the front"
+    elif head == "keys": t = f"would press {show_keys(rest)}" + (f" in {after} (after the Go to)" if after else "")
+    elif head in ("click", "drag"):
+        n, fl = [x for x in rest.split() if re.fullmatch(r"-?\d+", x)], [x for x in rest.split() if not re.fullmatch(r"-?\d+", x)]
+        t = (f"would {' '.join(['click'] + [x for x in fl if x != 'screen'])} at {' '.join(n)}" if head == "click" else f"would drag from {' '.join(n[:2])} to {' '.join(n[2:])}") \
+            + (" on the screen" if "screen" in fl else f" in {after} (after the Go to)" if after else " in the window in front")
+    elif head == "wait": t = f"would wait {rest or 0} ms"
+    elif head == "sh:": t = f"would run `{rest[:80]}` with {what} on its input; what it gives isn't known in a dry run"
+    elif head == "eval": t = f"would run code in {rest.split(' ', 1)[0]}; what it gives isn't known in a dry run"
+    elif head == "do":
+        w = rest.split()
+        lab = ((kinds_table().get(kind_of(w[0], bus)) or {}).get("actions") or {}).get(w[1], {}).get("label") if len(w) > 1 else None
+        t = (f"would do “{lab}” ({w[1]})" if lab else f"would do {w[1] if len(w) > 1 else '?'}") + f" in {w[0] if w else '?'}; what it gives isn't known in a dry run"
+    elif head == "llm": t = f"would ask a model, with {what}, to: {rest[:80]}"
+    else: t = f"would get {what}, which a dry run doesn't know"
+    if os.environ.get("VIBEOS_AGENT") and head in ("sh:", "keys", "click", "drag"): t += " (vibe can't do this for real)"
+    return t
+
 # --- the graph ------------------------------------------------------------------
 def graph(b):
     """Any bodge as a graph: a pipe is its stages in a row."""
@@ -344,7 +436,7 @@ def new_run_id(t=None):
 
 def outcome(steps, err):
     """As the Bodges window words it (Bodges.qml)."""
-    return "failed" if err else "unmet" if all(s.get("state") != "ok" for s in steps) else "partly" if any(s.get("state") == "unmet" for s in steps) else "done"
+    return "failed" if err else "unmet" if all(s.get("state") not in ("ok", "would") for s in steps) else "partly" if any(s.get("state") == "unmet" for s in steps) else "done"
 
 def read_runs(name):
     """{v: 2, name, runs (newest first), fail}; a file of the first kind (one run) is read as one."""
@@ -366,7 +458,11 @@ def fail_sig(rec):
 
 def by_words(frm, cause, b=None):
     """Where a run came from, for people."""
-    if frm == "key": return "key " + (cause or (b or {}).get("key") or "?")
+    if frm == "key":
+        import keys
+        k = cause or (b or {}).get("key") or "?"
+        try: return "key " + keys.said(keys.chord(k))          # as Starts says it: Super Shift J
+        except Stop: return "key " + k
     if frm == "verb": return "as a verb" + (f" for a {cause}" if cause else "")
     if frm == "trigger": return "by itself" + (f": {cause}" if cause else "")
     return {"window": "from the window", "card": "from vibe's card", "spotlight": "from Spotlight", "cli": "from the command line", "agent": "by vibe"}.get(frm, "")
@@ -374,7 +470,7 @@ def by_words(frm, cause, b=None):
 def prune(runs):
     """The newest RUNS_KEEP, and the newest that worked and the newest that failed (pinned), in
     RUNS_CAP bytes: the oldest unpinned go first, the newest never."""
-    pin = {id(next((r for r in runs if r.get("outcome") in o), None)) for o in (("done", "partly"), ("failed",))}
+    pin = {id(next((r for r in runs if r.get("outcome") in o and not r.get("dry")), None)) for o in (("done", "partly"), ("failed",))}
     keep = [r for n, r in enumerate(runs) if n < RUNS_KEEP or id(r) in pin]
     while len(keep) > 1 and len(json.dumps(keep, ensure_ascii=False).encode()) > RUNS_CAP - 400:
         drop = [r for r in keep[1:] if id(r) not in pin] or keep[1:]
@@ -391,7 +487,8 @@ def record_run(name, rec, tells=False):
     with os.fdopen(os.open(p[:-5] + ".lock", os.O_WRONLY | os.O_CREAT, 0o600), "w") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
         doc, tell, o = read_runs(name), False, rec["outcome"]
-        if o in ("done", "partly"): doc["fail"] = None
+        if rec.get("dry"): pass                         # nothing was done: no memory of failing, nobody told
+        elif o in ("done", "partly"): doc["fail"] = None
         elif o == "unmet": pass
         elif rec.get("from") == "trigger":
             sig, f = fail_sig(rec), doc["fail"]
@@ -667,20 +764,25 @@ def from_recording(text):
 def run(pipe, data="", bus=None, kept=False, how=None):
     """Run a pipe (or a saved bodge's name). Returns its last output. `kept`: only a saved
     bodge the owner has kept, as it is saved now (what keys, verbs and triggers run). `how`:
-    {from, cause, id, tells} for the record (`vibe run --from`). A Stop raised carries the
-    record (`.record`) and whether to tell the owner (`.tell`)."""
+    {from, cause, id, tells, dry, llm} for the record (`vibe run --from`). A Stop raised carries the
+    record (`.record`) and whether to tell the owner (`.tell`). `dry`: nothing is done (steps
+    that act, and what hangs on what they give, say what they would do; `llm` False: models too)
+    and the record is returned; it is never told."""
     how, d, t0 = how or {}, saved(), time.time()
     name = pipe if pipe in d else None
     frm = how.get("from") if how.get("from") in FROM else "cli"
     cause = re.sub(r"[\x00-\x1f\x7f]+", " ", str(how.get("cause") or ""))[:120]
-    rec = {"id": str(how.get("id") or new_run_id(t0)), "at": int(t0), "ms": 0, "from": frm, "cause": cause, "by": by_words(frm, cause, d.get(name)),
+    # A dry run: what only reads or transforms runs, the rest says what it would do (`would`).
+    dry, llm_too = bool(how.get("dry")), how.get("llm", True)
+    rec = {"id": str(how.get("id") or new_run_id(t0)), "at": int(t0), "ms": 0, "from": frm, "cause": cause, "by": by_words(frm, cause, d.get(name)) + (", a dry run" if dry else ""),
            "agent": bool(os.environ.get("VIBEOS_AGENT")), "digest": digest(d[name]) if name else "", "input": size(data or ""),
            "outcome": "refused", "ok": False, "error": None, "steps": [], "more": 0}
+    if dry: rec["dry"] = True
     def stop(e):
         if name:
             rec.update(ok=False, error=str(e)[:300], outcome="refused", ms=round((time.time() - t0) * 1000))
             e.tell = record_run(name, rec, how.get("tells", False))
-        e.record = rec if name else None
+        e.record = rec if name or dry else None
         return e
     if kept and not name: raise Refused(f"no bodge named {pipe}", 3)
     if kept and not is_kept(name, d[name]): raise stop(Refused(f"{name} isn't kept as it is now: open Bodges (Super+B) to look and keep it", 4))
@@ -690,6 +792,7 @@ def run(pipe, data="", bus=None, kept=False, how=None):
     except Stop as e: raise stop(e)
     except Exception as e: raise stop(Stop(f"{name or 'it'} doesn't hold together: {e}"))
     outs, quiet, gone, steps, err = {}, set(), set(), [], None
+    unknown, moved = {}, False          # a dry run: steps whose output isn't known (-> the step it comes from); a Go to not done
     # Text taken while a private window or a chat app is in front is the owner's alone: the
     # selection, the clipboard, and the input a verb, key, Spotlight or a trigger brought.
     private_front = getattr(bus, "private_front", None) or (lambda: False)
@@ -710,15 +813,35 @@ def run(pipe, data="", bus=None, kept=False, how=None):
         w = s.split() or [""]
         if any(a in quiet for a in into[i]) or (input_quiet and not wired) or (w[0] in ("do", "eval") and len(w) > 1 and (chat_host(w[1]) or (bus and bus.kind(w[1]) == "chat"))) \
            or (w[0] in ("selection", "clipboard") and (sensitive() or (w[0] == "clipboard" and secret_types(clip_types())))): quiet.add(i)
+        note = None
+        if dry and head_of(s) not in ("selection", "clipboard"):
+            blind = [a for a in into[i] if a in unknown]
+            eff = effect(s, bus)
+            # A model is not sent what isn't written down (a chat's words, a private window's, a secret).
+            if eff == "acts" or blind or (head_of(s) == "llm" and (not llm_too or i in quiet)):
+                try: check(s)
+                except Stop as e: err = str(e)
+                else:
+                    what = f"what {unknown[blind[0]]} gives" if blind else size(given)
+                    st = {"id": i, "title": title, "state": "would", "ms": 0, "why": "unknown" if blind else "acts" if eff == "acts" else "model",
+                          "would": would(s, what, i in quiet, bus, named, None if blind else given, moved or None) if eff == "acts" or not blind else f"would get {what}, which a dry run doesn't know"}
+                    if not blind: st["size"] = size(given)
+                    if head_of(s) in PASSES and not blind: outs[i] = given
+                    else: unknown[i] = unknown[blind[0]] if blind and head_of(s) in PASSES else title; outs[i] = ""
+                    if head_of(s) == "focus": moved = s.partition(" ")[2].strip()
+                    steps.append(st); continue
+            if head_of(s) == "only" and re.match(r"only (not )?on ", s) and moved: note = "decided on what is in front now: a dry run doesn't go there"
         t = time.time()
         try:
+            if err: raise Stop(err)
             check(s); outs[i] = stage(s, given, bus, named)
         except Skip:
-            gone.add(i); steps.append({"id": i, "title": title, "state": "unmet", "ms": round((time.time() - t) * 1000)}); continue
+            gone.add(i); steps.append(dict({"id": i, "title": title, "state": "unmet", "ms": round((time.time() - t) * 1000)}, **({"note": note} if note else {}))); continue
         except Stop as e: err = str(e)
         except Exception as e: err = f"{head_of(s)}: {e}"
         if err and i in quiet: err = f"{head_of(s)} failed (on text that isn't written down: a chat app's, a private window's or a secret)"
         step = {"id": i, "title": title, "state": "failed" if err else "ok", "ms": round((time.time() - t) * 1000)}
+        if note: step["note"] = note
         if err: step["error"] = err = err[:300]; rec.update(failed_at=i, failed_title=title)
         else:
             step["size"] = size(outs[i])
@@ -729,10 +852,11 @@ def run(pipe, data="", bus=None, kept=False, how=None):
         rec["more"], steps = len(steps) - STEPS_CAP, steps[:STEPS_CAP - 1] + (f[:1] or steps[STEPS_CAP - 1:STEPS_CAP])
     rec.update(steps=steps, ok=not err, error=err, outcome=outcome(steps, err), ms=round((time.time() - t0) * 1000))
     if err:
-        e = Stop(err); e.record = rec if name else None
+        e = Stop(err); e.record = rec if name or dry else None
         if name: e.tell = record_run(name, rec, how.get("tells", False))      # a pipe without a name: bin/vibe decides
         raise e
     if name: record_run(name, rec)
+    if dry: return rec
     ends = [i for i in seq if i in outs and not any(w[0] == i for w in g["wires"])]
     return outs[ends[-1]] if ends else ""
 
@@ -758,7 +882,8 @@ def write(d):
 def save(name, body):
     """Save a bodge: {pipe | nodes+wires, title, on, key, macro}. The agent's saves wait to be
     kept; the owner's are kept when it is new or was kept already (an edit of one the agent
-    made is not a yes to the rest of it)."""
+    made is not a yes to the rest of it). Returns doctor's findings (plumb/doctor.py); a key the
+    desktop, a shared verb or another bodge has is refused (plumb/keys.py)."""
     g = graph(body)
     for n in g["nodes"].values(): check(n["stage"])
     order(g)
@@ -772,8 +897,20 @@ def save(name, body):
     d = read_saved()
     if d is None and os.path.exists(own_path()): raise Stop(f"{own_path()} can't be read as bodges: mend it first (nothing was saved)")
     d, agent = d or {}, bool(os.environ.get("VIBEOS_AGENT"))
-    if not agent: tidy(d, prune=False)
     old = d.get(name)
+    if b.get("key"):
+        # A key someone else has is refused, but only when it is new here: an old bodge whose key
+        # has since become the desktop's still saves (doctor says so, write_keys leaves it unbound).
+        # The same key in another spelling is stored as it was: what was kept stays kept.
+        import keys
+        if keys.canon(b["key"]) != keys.canon((old or {}).get("key", "")):
+            c, fs = keys.check_key(b["key"], name, d, keys.desk_table(d=d))
+            bad = [x for x in fs if x.get("refuse")]
+            if bad: raise Stop(bad[0]["say"])
+            if c: b["key"] = c
+        else: b["key"] = old["key"]
+    same_key = bool(old) and keys_same(b.get("key"), old.get("key"))
+    if not agent: tidy(d, prune=False)
     was = old is not None and is_kept(name, old)
     # What to go back to is the owner's version: the kept one the agent first changed, carried
     # through later changes. An agent's own draft, never kept, has none (it is thrown away whole).
@@ -783,8 +920,14 @@ def save(name, body):
     if agent:
         told(name, b)
         write_keys(d)
-    elif old is None or was: keep(name)
+    elif old is None or was: keep(name, clash_ok=same_key and was)
     else: tidy(d); write_keys(d)
+    import doctor
+    return doctor.check(name, b, doctor.context())      # what is wrong with it or worth knowing (no bus: saves must be quick)
+
+def keys_same(a, b):
+    import keys
+    return keys.canon(a or "") == keys.canon(b or "")
 
 def revert(name):
     """Put back what was there before the agent changed it (kept again if that is what was kept)."""
@@ -818,20 +961,22 @@ def remove(name):
     write_keys(d)
     return True
 
-def listing():
-    """Everything the Bodges window draws, in one piece."""
-    k = kept_list()
+def listing(surface=None):
+    """Everything the Bodges window draws, in one piece. `surface`: ref -> {kind, actions} of what is open."""
+    import doctor, keys
+    k, ctx = kept_list(), doctor.context(surface)
     out = []
     for n, b in sorted(saved().items(), key=lambda kv: (bool(kv[1].get("macro")), str(kv[1].get("title") or kv[0]).lower())):
         try:
             g, r = graph(b), read_runs(n); order(g)
             for node in g["nodes"].values(): node.update(describe(node["stage"]))
-            out.append({"name": n, "title": b.get("title") or n, "on": b.get("on", ""), "key": b.get("key", ""), "when": b.get("when", ""), "macro": bool(b.get("macro")),
+            out.append({"name": n, "title": b.get("title") or n, "on": b.get("on", ""), "key": keys.canon(b.get("key", "")), "when": b.get("when", ""), "macro": bool(b.get("macro")),
                         "kept": matches(k.get(n), b), "digest": digest(b), "previous": isinstance(b.get("previous"), dict),
                         "pipe": as_pipe(g), "graph": g, "last": (r["runs"] or [None])[0], "runs": len(r["runs"]),
-                        "failing": {"since": r["fail"].get("since"), "count": r["fail"].get("count")} if r["fail"] else None})
+                        "failing": {"since": r["fail"].get("since"), "count": r["fail"].get("count")} if r["fail"] else None,
+                        "findings": doctor.check(n, b, ctx)})
         except Exception as e:
-            out.append({"name": n, "title": b.get("title") or n, "broken": str(e), "graph": {"nodes": {}, "wires": []}})
+            out.append({"name": n, "title": b.get("title") or n, "broken": str(e), "graph": {"nodes": {}, "wires": []}, "findings": []})
     return out
 
 def keys_path():
@@ -840,12 +985,16 @@ def keys_path():
 
 def write_keys(d):
     """The chords, as a file compositor/hyprland.lua loads (it has no JSON reader). Each runs
-    `vibe run --kept`, which checks again that what is saved now is what was kept."""
+    `vibe run --kept`, which checks again that what is saved now is what was kept. A key that
+    isn't one, or that the desktop, a shared verb or an earlier bodge (by name) has, is left
+    unbound with a comment; each bind is its own pcall, so one can't take the rest with it."""
+    import keys
     vibe = os.path.join(plumb.REPO, "bin", "vibe")
     lines = ["-- Written by `vibe bodge` from bodges.json: don't edit."]
-    for name, b in sorted(live(d).items()):          # not the owner's yet: no key
-        if isinstance(b.get("key"), str) and re.fullmatch(r"[A-Za-z0-9 +_]+", b["key"]) and good_name(name):
-            lines.append(f'hl.bind("{b["key"]}", hl.dsp.exec_cmd("{vibe} run --kept --from key {name}"))')
+    bound, why = keys.bindable(d, live(d), keys.desk_table(d=d))          # not the owner's yet: no key
+    for name in sorted(set(bound) | set(why)):
+        if name in bound: lines.append(f'pcall(hl.bind, "{bound[name]}", hl.dsp.exec_cmd("{vibe} run --kept --from key {name}"))')
+        else: lines.append(f"-- {name if good_name(name) else '?'}: " + re.sub(r"[^\w +.,':-]", "?", why[name])[:120] + " (not bound)")
     f, text = keys_path(), "\n".join(lines) + "\n"
     old = os.path.join(os.path.dirname(own_path()), "bodge-keys.lua")      # where it was written before
     try:
@@ -855,4 +1004,6 @@ def write_keys(d):
             os.makedirs(os.path.dirname(f), exist_ok=True)
             open(f + ".tmp", "w").write(text); os.replace(f + ".tmp", f)
     except OSError: return
-    if not same: subprocess.run(["hyprctl", "reload"], capture_output=True)
+    if not same:
+        try: subprocess.run(["hyprctl", "reload"], capture_output=True)
+        except OSError: pass                    # no compositor here (the Mac)

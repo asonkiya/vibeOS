@@ -1,5 +1,5 @@
 {
-  "_comment": "Per kind: how a view names and keys each action. Keys are karabiner-style codes, so the wheel and a future compositor binding table share them. \"verb\" marks the action that is this kind's way of doing a shared verb (verbs.json, Verbs.qml).",
+  "_comment": "Per kind: how a view names and keys each action. Keys are karabiner-style codes, so the wheel and a future compositor binding table share them. \"verb\" marks the action that is this kind's way of doing a shared verb (verbs.json, Verbs.qml); \"reads\": true one that only reads, which a bodge's dry run does (plumb/pipe.py).",
   "chapter": {
     "title": "Chapter",
     "actions": {
@@ -24,7 +24,8 @@
         "key": "X",
         "code": "x",
         "label": "Chapter text (for vibe)",
-        "menu": false
+        "menu": false,
+        "reads": true
       },
       "look": {
         "key": "Y",
@@ -134,13 +135,15 @@
         "key": "T",
         "code": "t",
         "label": "Controls (for vibe)",
-        "menu": false
+        "menu": false,
+        "reads": true
       },
       "text": {
         "key": "X",
         "code": "x",
         "label": "Text (for vibe)",
-        "menu": false
+        "menu": false,
+        "reads": true
       },
       "click": {
         "key": "C",
@@ -207,7 +210,8 @@
         "key": "R",
         "code": "r",
         "label": "Pane output (for vibe)",
-        "menu": false
+        "menu": false,
+        "reads": true
       },
       "run": {
         "key": "X",
@@ -231,7 +235,8 @@
         "key": "L",
         "code": "l",
         "label": "List panes",
-        "menu": false
+        "menu": false,
+        "reads": true
       },
       "window": {
         "key": "W",
@@ -259,13 +264,15 @@
         "key": "R",
         "code": "r",
         "label": "Conversation (for vibe)",
-        "menu": false
+        "menu": false,
+        "reads": true
       },
       "chats": {
         "key": "L",
         "code": "l",
         "label": "Conversations",
-        "menu": false
+        "menu": false,
+        "reads": true
       },
       "open": {
         "key": "O",

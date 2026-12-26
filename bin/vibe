@@ -29,14 +29,16 @@ focused instance, else the first.
                                 what TEXT (default: the selection) is and what can be done
                                 with it, as JSON (plumb/rules.json); --do runs one of the verbs
   vibe selection                the text selected right now, in whatever app
-  vibe run 'PIPE' | [--kept] [--from WHERE] [--cause WHY] [--run-id N] [--tell] [--stdin] NAME [INPUT]
+  vibe run 'PIPE' | [--kept] [--from WHERE] [--cause WHY] [--run-id N] [--tell] [--stdin] [--dry [--no-llm]] NAME [INPUT]
                                 a bodge: stages joined with |, e.g.
                                 'do youtube.com transcript | save ~/notes/{date}.txt | notify Saved'
                                 (plumb/pipe.py lists the stages), or a saved one by name;
                                 --kept: only if the owner has kept it as it is now;
                                 --from window|card|spotlight|key|verb|trigger|cli|agent and
                                 --cause: where it came from, for its record; --tell: a failure
-                                is notified whatever --from says; --stdin: the input from stdin
+                                is notified whatever --from says; --stdin: the input from stdin;
+                                --dry: nothing is done: steps that only read or transform run (an
+                                `llm` too, unless --no-llm), the rest say what they would do
   vibe bodge [NAME 'PIPE' [title=.. on=KIND key='SUPER + F9']] | -d NAME
                                 saved bodges: list, save, delete. `on` makes it a verb for
                                 that kind of thing (url, file, text, any...), `key` binds it
@@ -44,6 +46,11 @@ focused instance, else the first.
                                 a bodge that branches or joins (plumb/pipe.py); --keep NAME [DIGEST]:
                                 the owner's yes (refused if it changed from DIGEST); --revert NAME:
                                 back to what it was before the agent changed it
+  vibe bodge --check [NAME] [--json]
+                                what is wrong with it, or worth knowing (saving prints this too)
+  vibe key [--json] CHORD | --free | --all
+                                what a key does now (the desktop's, a shared verb's, the vim
+                                layer's, a bodge's), or free ones to give a bodge
   vibe bodge --log NAME [RUN | -n N] [--json]
                                 its last runs: when, from where, how each ended; with RUN (its
                                 number in that list, or its id) what each step gave
@@ -74,7 +81,7 @@ from datetime import datetime, timedelta, timezone
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "bus"))
 sys.path.insert(0, os.path.join(REPO, "plumb"))
-import private, plumb, pipe
+import private, plumb, pipe, doctor, keys
 
 DESK = "agent"      # the agent's desktop: a named workspace (VibeDesk in compositor/hyprland.lua)
 
@@ -342,6 +349,15 @@ def bus_hands():
                                  request=lambda msg, reply: asyncio.run(request(msg, reply, timeout=30)),
                                  kind=kind, front=front, under=under, focus=focus, private_front=private_front)
 
+def open_surfaces():
+    """ref -> {kind, actions} of what is open on the bus, or None (the doctor's `do` check)."""
+    try: ann, _ = asyncio.run(snapshot())
+    except OSError: return None
+    def surface(ref):
+        a = ann.get(resolve(ann, ref))
+        return {"kind": a.get("kind", ""), "actions": list(a.get("actions") or [])} if a else None
+    return surface
+
 def thing_value(t):
     f = t["fields"]
     return next((f[k] for k in ("url", "path", "email", "sha", "hex", "text") if f.get(k)), t["text"])
@@ -369,9 +385,13 @@ def plumb_cmd(rest):
 def run_pipe(rest):
     how, kept, rest = {}, False, list(rest)
     tell, stdin = False, False
-    while rest and rest[0] in ("--kept", "--from", "--cause", "--run-id", "--tell", "--stdin"):
+    js = False
+    while rest and rest[0] in ("--kept", "--from", "--cause", "--run-id", "--tell", "--stdin", "--dry", "--no-llm", "--json"):
         f = rest.pop(0)
         if f == "--kept": kept = True; continue
+        if f == "--dry": how["dry"] = True; continue
+        if f == "--no-llm": how["llm"] = False; continue
+        if f == "--json": js = True; continue
         if f == "--tell": tell = True; continue
         if f == "--stdin": stdin = True; continue
         v = rest.pop(0) if rest else ""
@@ -384,13 +404,16 @@ def run_pipe(rest):
     # Who is told a run stopped: a trigger's once per kind of failure (pipe.record_run); a key's,
     # Spotlight's, a verb's, the card's and a script's always; the window shows it in its strip,
     # and the agent reads stderr.
-    how["tells"] = tell or frm in ("key", "spotlight", "verb", "card") or (frm == "cli" and not sys.stderr.isatty())
+    how["tells"] = (tell or frm in ("key", "spotlight", "verb", "card") or (frm == "cli" and not sys.stderr.isatty())) and not how.get("dry")
     data = sys.stdin.read() if stdin else " ".join(rest[1:])
     try:
         result = pipe.run(rest[0], data, bus_hands(), kept, how)
     except pipe.Stop as e:
         print(f"vibe run: {e}", file=sys.stderr)
         code, rec = getattr(e, "code", 1), getattr(e, "record", None)
+        if how.get("dry"):
+            if rec: dry_table(rest[0], for_reader(rec), js)
+            return code
         # A trigger's run that found nothing to run: `vibe triggers` logs it and tries again.
         if getattr(e, "tell", how["tells"] and frm != "trigger"):
             b = pipe.saved().get(rest[0]) or {}
@@ -399,8 +422,17 @@ def run_pipe(rest):
             try: subprocess.run(["notify-send", *(["-a", "Bodges"] if rec else []), *hint, "Bodge stopped" + (": " + str(b.get("title") or rest[0])[:60] if rec else ""), (head + str(e))[:300]], capture_output=True)
             except OSError: pass
         return code
+    if how.get("dry"): dry_table(rest[0], for_reader(result), js); return 0
     if result and sys.stdout.isatty() or not sys.stdout.isatty(): sys.stdout.write(result if result.endswith("\n") or not result else result + "\n")
     return 0
+
+def dry_table(name, r, js):
+    if js: out(r); return
+    print(("dry run of " + name if name in pipe.saved() and pipe.good_name(name) else "dry run") + ": nothing was done" + (f"; stopped at {r.get('failed_title')}: {r.get('error')}" if r.get("error") else ""))
+    for st in r.get("steps", []):
+        what = st.get("error") if st.get("state") == "failed" else st.get("would") or st.get("out", "(not written down)" if st.get("state") == "ok" else "")
+        state = {"ok": "ran"}.get(st.get("state"), st.get("state", ""))
+        print(f"  {flat(st.get('title') or st.get('id'), 14):<14} {state:<8} {st.get('size', ''):<10} {flat(what, 120)}" + (f"  ({st['note']})" if st.get("note") else ""))
 
 def when_words(at):
     """As the Bodges window says it: today 09:30:02, else 3 Dec 09:30."""
@@ -409,6 +441,9 @@ def when_words(at):
 
 def run_words(r):
     o, err = r.get("outcome"), r.get("error") or ""
+    if r.get("dry") and o not in ("failed", "refused"):
+        n = sum(s.get("state") == "would" for s in r.get("steps", []) if isinstance(s, dict))
+        return f"nothing was done; {n} step{'s' * (n != 1)} would act"
     return {"done": "every step passed", "partly": "done, though part of it didn't apply", "unmet": "it didn't apply",
             "failed": f"stopped at {r.get('failed_title') or '?'}: {err}", "refused": f"not run: {err}"}.get(o, ("stopped: " + err) if err else "done")
 
@@ -436,7 +471,7 @@ def bodge_log(rest):
         print(f"{when_words(r.get('at', 0))}  {r.get('ms', 0) / 1000:.1f} s  {r.get('by') or r.get('from', '')}  input: {r.get('input', '?')}  (run {r.get('id')})")
         print("  " + run_words(r) + ("  (told)" if r.get("told") else ""))
         for st in r.get("steps", []):
-            what = st.get("error") if st.get("state") == "failed" else st.get("out", "(not written down)" if st.get("state") == "ok" else "")
+            what = st.get("error") if st.get("state") == "failed" else st.get("would") or st.get("out", "(not written down)" if st.get("state") == "ok" else "")
             print(f"  {flat(st.get('title') or st.get('id'), 20):<20} {st.get('state', ''):<8} {st.get('size', ''):<12} {'%.1f s' % (st['ms'] / 1000) if 'ms' in st else '':>7}  {flat(what, 120)}")
         if r.get("more"): print(f"  ... and {r['more']} more steps")
         return 0
@@ -466,12 +501,14 @@ def bodge_cmd(rest):
             acts = [{"stage": f"do {a['surface'].split(':', 1)[1]} {x}", "title": x, "hint": a["surface"].split(":", 1)[1], "kind": a.get("kind", "")}
                     for a in ann.values() for x in a.get("actions", []) if ":" in a.get("surface", "")]
             seen = set(); acts = [a for a in acts if not (a["stage"] in seen or seen.add(a["stage"]))]
-            out({"bodges": [dict(b, last=for_reader(b["last"])) if b.get("last") else b for b in pipe.listing()], "catalog": [{"stage": c[0], "title": c[1], "hint": c[2]} for c in pipe.CATALOG], "actions": acts})
+            out({"bodges": [dict(b, last=for_reader(b["last"])) if b.get("last") else b for b in pipe.listing(open_surfaces())], "catalog": [{"stage": c[0], "title": c[1], "hint": c[2]} for c in pipe.CATALOG], "actions": acts})
             return 0
         if rest[:1] == ["--keep"] and len(rest) in (2, 3):
             pipe.keep(rest[1], rest[2] if len(rest) == 3 else None); return 0
         if rest[:1] == ["--log"]:
             return bodge_log(rest[1:])
+        if rest[:1] == ["--check"]:
+            return bodge_check(rest[1:])
         if rest[:1] == ["--revert"] and len(rest) == 2:
             pipe.revert(rest[1]); return 0
         if len(rest) >= 2:
@@ -480,17 +517,61 @@ def bodge_cmd(rest):
                 body = json.loads(sys.stdin.read() if rest[2:3] in ([], ["-"]) else rest[2])
             else:
                 body = dict({"pipe": rest[1]}, **dict(w.split("=", 1) for w in rest[2:] if "=" in w))
-            pipe.save(rest[0], body)
+            # On stdout: the window's saver reads stderr as a failure, and these are not one.
+            for x in pipe.save(rest[0], body) or []: print(doctor.line(x))
             return 0
     except (pipe.Stop, ValueError) as e: print(f"vibe bodge: {e}", file=sys.stderr); return 1
-    k = pipe.kept_list()
+    k, ctx = pipe.kept_list(), doctor.context()
     for n, b in sorted(pipe.saved().items()):
+        np = sum(x["level"] == "problem" for x in doctor.check(n, b, ctx))
         extra = "  ".join(f"{k_}={b[k_]}" for k_ in ("on", "key", "when") if b.get(k_)) + ("" if pipe.matches(k.get(n), b) else "  not kept") \
-                + ("  (--revert: the agent changed it)" if isinstance(b.get("previous"), dict) else "")
+                + ("  (--revert: the agent changed it)" if isinstance(b.get("previous"), dict) else "") + (f"  {np} problem{'s' * (np != 1)}" if np else "")
         try: line = pipe.as_pipe(pipe.graph(b)) or f"(a graph of {len(b.get('nodes', {}))} steps)"
         except pipe.Stop as e: line = f"(broken: {e})"
         print(f"{n:<18} {line}" + (f"    [{extra.strip()}]" if extra.strip() else ""))
     return 0
+
+def bodge_check(rest):
+    js = "--json" in rest
+    rest = [x for x in rest if x != "--json"]
+    d = pipe.saved()
+    if rest and rest[0] not in d: print(f"no bodge named {rest[0]}", file=sys.stderr); return 1
+    ctx = doctor.context(open_surfaces())
+    got = {n: doctor.check(n, d[n], ctx) for n in (rest[:1] or sorted(d))}
+    if js: out(got)
+    else:
+        for n, fs in got.items():
+            t = d[n].get("title")
+            print(n + (f" ({t})" if t and t != n else ""))
+            for x in fs: print("  " + doctor.line(x))
+            if not fs: print("  nothing to mend")
+    return 1 if any(x["level"] == "problem" for fs in got.values() for x in fs) else 0
+
+def key_cmd(rest):
+    js, words = False, []
+    it = iter(rest)
+    for x in it:
+        if x == "--": words += list(it)
+        elif x == "--json": js = True
+        else: words.append(x)
+    if words[:1] in (["--free"], ["--all"]):
+        if words[0] == "--free":
+            fr = keys.free()
+            if js: out([{"chord": c, "said": keys.said(c)} for c in fr])
+            else: print("free: " + ", ".join(keys.said(c) for c in fr))
+            return 0
+        ev = keys.every()
+        if js: out([{"chord": c, "said": keys.said(c), "uses": us} for c, us in sorted(ev.items())])
+        else:
+            for c, us in sorted(ev.items()): print(f"{keys.said(c):<22} " + "; ".join(f"{u['from']}: {u['what']}" for u in us))
+        return 0
+    r = keys.describe(" ".join(words))
+    if js: out(r)
+    elif not r["ok"]: print(r["error"], file=sys.stderr)
+    else:
+        print(r["say"])
+        for u in r["uses"]: print(f"  {u['from']:<8} {u['what']} ({u['where']})" + ("" if u["from"] != "bodge" else "  kept" if u["kept"] else "  not kept"))
+    return 0 if r["ok"] else 2
 
 def macro_cmd(rest):
     """`vibe macro start|stop|cancel`: the compositor writes down keys and window changes
@@ -738,6 +819,8 @@ def main():
         return run_pipe(rest)
     if cmd == "bodge":
         return bodge_cmd(rest)
+    if cmd == "key":
+        return key_cmd(rest)
     if cmd == "event" and rest:
         # Raised by the agent, or while one of its runs is going (a verb through `qs ipc` comes
         # from the shell, without VIBEOS_AGENT): what it starts runs as the agent's.

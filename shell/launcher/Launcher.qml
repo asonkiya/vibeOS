@@ -30,6 +30,7 @@ LazyLoader {
     // a path, a commit...), its verbs come first.
     readonly property string subject: LauncherState.subject
     Binding { target: Plumb; property: "text"; value: win.subject || field.text }
+    Binding { target: Providers; property: "keyQuery"; value: win.subject ? "" : field.text }
     readonly property bool plumbed: !!Plumb.thing && Plumb.answered === (win.subject || field.text)
     readonly property var results: {
       const q = field.text;
@@ -39,8 +40,8 @@ LazyLoader {
       const thing = plumbed && !["text", "word"].includes(Plumb.thing.kind) ? Plumb.items.slice(0, 3) : [];
       const clips = Providers.clips(q);
       const found = Fuzzy.rank(Providers.all, q, Math.max(2, (c ? 4 : 5) - thing.length));
-      if (thing.length) return [...thing, ...found, ...clips.slice(0, 1)];
-      return [...(c ? [c] : []), ...found, ...FileSearch.results.slice(0, Math.max(0, 7 - found.length - clips.length)), ...clips, Providers.web(q), Providers.ask(q)];
+      if (thing.length) return [...Providers.keyHelp(q), ...thing, ...found, ...clips.slice(0, 1)];
+      return [...Providers.keyHelp(q), ...(c ? [c] : []), ...found, ...FileSearch.results.slice(0, Math.max(0, 7 - found.length - clips.length)), ...clips, Providers.web(q), Providers.ask(q)];
     }
     property int selected: 0
     onResultsChanged: selected = 0

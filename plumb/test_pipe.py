@@ -552,6 +552,259 @@ ok("r8 a run's end is in triggers.json at once", json.load(open(os.path.join(rd,
 for n in ("r1", "r3", "r4", "r8", "r11", "r12"): pipe.remove(n)
 for n in ("h1", "h2", "h3", "h4u", "h5", "h6", "h7", "h8", "h9", "h11", "hc", "ha", "hs"): pipe.remove(n)
 
+# --- doctor on save, key clashes, dry runs, `vibe key` (pipeline/plan-doctor.md) --------------
+import keys, doctor, re
+def run_cli(*a, **e):
+    p = subprocess.Popen([sys.executable, vibe_bin, *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=dict(clean_env, **e))
+    o, er = p.communicate(); return p.returncode, o, er
+ok("k1 one chord, however written", {keys.chord(t) for t in ("super+b", "Super B", "SUPER + b", "mod4 b")}, {"SUPER + B"})
+ok("k1 punctuation and order", (keys.chord("super ]"), keys.chord("ctrl+shift+super+f9"), keys.said("SUPER + BRACKETRIGHT")), ("SUPER + BRACKETRIGHT", "SUPER + CTRL + SHIFT + F9", "Super ]"))
+for t in ("SUPER + FOO", "", "SUPER + SHIFT", "SUPER + A B"): refused("k1 not a key: " + repr(t), lambda: keys.chord(t))
+sh = {x["chord"]: x["what"] for x in keys.sheet()}
+ok("k2 the sheet", ("Bodges" in sh.get("SUPER + B", ""), *(c in sh for c in ("SUPER + CTRL + U", "SUPER + 5", "SUPER + BRACKETLEFT", "PRINT", "SUPER + SLASH", "SUPER + CTRL + D")), "H" in sh), (True,) * 7 + (False,))
+# The real `hyprctl -j binds` of Hyprland 0.57.2 (the VM, qa-doctor.md): `arg` is a number, `description` empty.
+fixture = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_binds.json")))
+was_run = subprocess.run
+subprocess.run = lambda cmd, **k: types.SimpleNamespace(stdout=json.dumps(fixture), returncode=0)
+lb = keys.live_binds()
+subprocess.run = lambda cmd, **k: types.SimpleNamespace(stdout='{"oops": 1}', returncode=0)
+ok("k3 a shape it doesn't know is None", keys.live_binds(), None)
+subprocess.run = was_run
+dt = keys.desk_table(live=lb)
+ok("k3 the real binds: the desktop's in the sheet's words, verbs, vim keys", ([(u["from"], u["live"], "Bodges" in u["what"]) for u in dt["SUPER + B"]], dt["SUPER + BRACKETRIGHT"][0]["from"],
+   dt["CTRL + D"][0]["from"], dt["ESCAPE"][0]["from"], dt["SPACE"][0]["from"], dt["H"][0]["what"]), ([("desktop", True, True)], "verb", "vim", "vim", "vim", "Move"))
+ok("F2 nothing is described by a bind's number", [(c_, u["what"]) for c_, us in dt.items() for u in us if re.fullmatch(r"\d+", u["what"])], [])
+ok("k3 a live bind with no row on the sheet", [u["what"] for u in dt["SUPER + CTRL + ALT + SHIFT + R"]] if "SUPER + CTRL + ALT + SHIFT + R" in dt else ["a desktop shortcut"], ["a desktop shortcut"])
+# F1: a kept bodge's own bind (arg "249") is the bodge's, however often anything is saved.
+keys._live[:] = [True, lb]
+pipe.save("zf7", {"pipe": "text a | notify zf7", "key": "super f7"}); real_write_keys(pipe.saved())
+# ... and Hyprland, reloaded, now has its bind, an opaque number for a command.
+subprocess.run = lambda cmd, **k: types.SimpleNamespace(stdout=json.dumps(fixture + [{"modmask": 64, "key": "F7", "submap": "", "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "249", "description": ""}]), returncode=0)
+keys._live[:] = [True, keys.live_binds()]
+subprocess.run = was_run
+f1 = []
+for n_ in range(3):
+    fs = pipe.save("zf7", {"pipe": f"text a{n_} | notify zf7", "key": "SUPER + F7"}) if n_ else pipe.save("zf7other", {"pipe": "text o", "title": "Other"})
+    real_write_keys(pipe.saved())
+    f1.append(('run --kept --from key zf7")' in open(pipe.keys_path()).read(), [x["code"] for x in fs if x["code"].startswith("key")]))
+ok("F1 saved, again, a third time (and another bodge saved): the kept bodge's key stays bound, no false finding", f1, [(True, [])] * 3)
+try: pipe.save("zf7b", {"pipe": "text b", "key": "SUPER+F7"}); ok("F1 a second bodge on its key", "saved", "refused")
+except pipe.Stop as e: ok("F1 a second bodge on its key is refused with the bodge's name", "already the key of the bodge zf7" in str(e), True)
+ok("F1 --check of the kept one: nothing about its key", [x["code"] for x in doctor.check("zf7", pipe.saved()["zf7"]) if x["code"].startswith("key")], [])
+ok("F1 `vibe key`, in-process: the bodge's, nothing else", [u["from"] for u in keys.describe("super f7", resolve=False)["uses"]], ["bodge"])
+for n_ in ("zf7", "zf7other"): pipe.remove(n_)
+keys._live[:] = [False, None]
+for t, word in (("SUPER + B", "Bodges"), ("H", "alone"), ("SHIFT + A", "alone"), ("SUPER + FOO", "isn't a key"), ("super y", "shared verb")):
+    try: pipe.save("zk4", {"pipe": "text a", "key": t}); ok("k4 refused: " + t, "saved", "refused")
+    except pipe.Stop as e: ok("k4 refused: " + t, word in str(e), True)
+ok("k4 ... and nothing saved", "zk4" in pipe.saved(), False)
+refused("k5 another bodge's key", lambda: pipe.save("zk5", {"pipe": "text a", "key": "super f9"}))
+w1b = {k_: v for k_, v in pipe.saved()["w1"].items() if k_ != "previous"}
+ok("k5 w1 again with its own key", (pipe.save("w1", w1b) is not None, pipe.is_kept("w1", pipe.saved()["w1"])), (True, True))
+pipe.save("zk6", {"pipe": "text a", "key": "super f6"})
+dg6 = pipe.digest(pipe.saved()["zk6"])
+pipe.save("zk6", {"pipe": "text a", "key": "SUPER + F6"})
+ok("k6 stored as a chord, the same digest saved again", (pipe.saved()["zk6"]["key"], pipe.digest(pipe.saved()["zk6"]) == dg6, pipe.is_kept("zk6", pipe.saved()["zk6"])), ("SUPER + F6", True, True))
+raw = {"pipe": "text a", "key": "super+f5"}
+json.dump(dict(json.load(open(pipe.own_path())), zk6b=raw), open(pipe.own_path(), "w"))
+k = pipe.kept_list(); k["zk6b"] = "2." + pipe._digest(raw, 2, raw=True); pipe.write_kept(k)
+ok("k6 kept as the owner wrote it before: still kept", (pipe.is_kept("zk6b", pipe.saved()["zk6b"]), "zk6b" in pipe.live()), (True, True))
+pipe.tidy(pipe.read_saved(), prune=False)
+ok("k6 ... moved over to the chord's digest", pipe.kept_list()["zk6b"], pipe.digest(raw))
+pipe.save("zk6b", {"pipe": "text a", "key": "SUPER + F5"})
+ok("k6 ... and the owner's save of it in the new spelling stays kept, as written", (pipe.saved()["zk6b"]["key"], pipe.is_kept("zk6b", pipe.saved()["zk6b"])), ("super+f5", True))
+for order in ("before", "after"):        # #4: the agent changes only the title of one kept under the old spelling
+    rawb = {"pipe": "text t", "key": "super+f3", "title": "Old"}
+    json.dump(dict(json.load(open(pipe.own_path())), zk6t=rawb), open(pipe.own_path(), "w"))
+    k = pipe.kept_list(); k["zk6t"] = "2." + pipe._digest(rawb, 2, raw=True); pipe.write_kept(k)
+    if order == "after": pipe.tidy(pipe.read_saved(), prune=False)
+    for spelling in ("SUPER + F3", "super+f3"):
+        as_agent(lambda: pipe.save("zk6t", {"pipe": "text t", "key": spelling, "title": "New " + spelling}))
+        ok(f"#4 a title-only agent edit ({order} the move, key as {spelling!r}) stays kept", (pipe.is_kept("zk6t", pipe.saved()["zk6t"]), "zk6t" in pipe.live()), (True, True))
+    pipe.remove("zk6t")
+ok("k6 ... the agent's same body in another spelling too", (as_agent(lambda: pipe.save("zk6b", {"pipe": "text a", "key": "super+F5"})) is not None, pipe.is_kept("zk6b", pipe.saved()["zk6b"])), (True, True))
+pipe.save("zk7a", {"pipe": "text a", "key": "SUPER + F11"})
+json.dump(dict(json.load(open(pipe.own_path())), zk7b={"pipe": "text b", "key": "SUPER + F11"}, zk7c={"pipe": "text c", "key": ["x"]}, zk7d={"pipe": "text d", "key": "SUPER + B"},
+               zk7e={"pipe": "text e", "key": "SUPER\n+ F3\nos.execute('x')"}), open(pipe.own_path(), "w"))
+k = pipe.kept_list(); k.update({n: pipe.digest(pipe.saved()[n]) for n in ("zk7b", "zk7c", "zk7d", "zk7e")}); pipe.write_kept(k)
+real_write_keys(pipe.saved())
+lua = open(pipe.keys_path()).read()
+binds = [l for l in lua.splitlines() if l.startswith("pcall(hl.bind")]
+ok("k7 every bind its own pcall, nothing else runs", all(l.startswith("pcall(hl.bind, ") or l.startswith("--") for l in lua.splitlines()), True)
+ok("k7 a hand key that isn't one, the desktop's, and two kept on one key: comments, neither of the two bound",
+   (any("zk7a" in l for l in binds), any("zk7b" in l for l in binds), "-- zk7b: SUPER + F11 is also the key of zk7a" in lua, "-- zk7c:" in lua, "-- zk7d: SUPER + B is the desktop's" in lua, "-- zk7e:" in lua),
+   (False, False, True, True, True, True))
+open(pipe.keys_path(), "a").write(f'pcall(hl.bind, "SUPER + F11", hl.dsp.exec_cmd("{vibe_bin} run --kept --from key zk7b"))\n')
+real_write_keys(pipe.saved()); lua = open(pipe.keys_path()).read()
+ok("k7 ... the one bound already keeps it, whatever the names' order", ('--from key zk7b")' in lua, "-- zk7a: SUPER + F11 is zk7b's, kept first" in lua), (True, True))
+fs = doctor.check("zk7d", pipe.saved()["zk7d"])
+ok("k7 an old bodge whose key clashes: a finding, and it still saves", ("key-desktop" in [x["code"] for x in fs], bool(pipe.save("zk7d", {"pipe": "text d2", "key": "SUPER + B"}) is not None)), (True, True))
+pipe.save("zk1o", {"pipe": "text mine", "key": "SUPER + F12"})
+d_ = json.load(open(pipe.own_path())); d_["zk1a"] = {"pipe": "text theirs", "key": "super f12"}; json.dump(d_, open(pipe.own_path(), "w"))      # the agent's Write, past save()
+try: pipe.keep("zk1a"); ok("#1 keep takes no key", "kept", "refused")
+except pipe.Stop as e: ok("#1 keep takes no key: refused, saying whose", ("zk1o" in str(e), "zk1a" in pipe.live()), (True, False))
+refused("#1 ... nor through the agent's save", lambda: as_agent(lambda: pipe.save("zk1b", {"pipe": "text b", "key": "super f12"})))
+as_agent(lambda: pipe.save("zk9a", {"pipe": "text draft", "key": "SUPER + F4"}))
+f9o = pipe.save("zk9o", {"pipe": "text owner", "key": "super f4"})
+ok("#3 an unkept draft doesn't block the owner: a note on both", ([(x["code"], x["level"]) for x in f9o if x["code"] == "key-bodge"], [(x["code"], x["level"]) for x in doctor.check("zk9a", pipe.saved()["zk9a"]) if x["code"] == "key-bodge"],
+   "zk9o" in pipe.live()), ([("key-bodge", "note")], [("key-bodge", "problem")], True))
+refused("#3 ... and the draft can't then be kept on it", lambda: pipe.keep("zk9a"))
+for n_ in ("zk1o", "zk1a", "zk9a", "zk9o"): pipe.remove(n_)
+try: keys.chord("super b c")
+except pipe.Stop as e: ok("#12 two keys: says so", "2 keys (b, c)" in str(e), True)
+try: keys.chord("b super")
+except pipe.Stop as e: ok("#12 a modifier last: says so", "come first" in str(e), True)
+NOQS = tempfile.mkdtemp()
+for c_ in ("qs", "hyprctl"): open(os.path.join(NOQS, c_), "w").write("#!/bin/sh\nexit 1\n"); os.chmod(os.path.join(NOQS, c_), 0o755)
+run_cli_ = run_cli
+run_cli = lambda *a, **e: run_cli_(*a, **dict({"PATH": NOQS + ":" + os.environ["PATH"]}, **e))      # the same answer where qs is there (the VM)
+c, o, e = run_cli("key", "--json", "ctrl r"); ok("#11 the vim layer's Ctrl R", [(u["from"], u["what"]) for u in json.loads(o)["uses"]], [("vim", "Redo")])
+c, o, e = run_cli("key", "--json", "x"); ok("#11 ... x, Esc", ([u["from"] for u in json.loads(o)["uses"]], [u["from"] for u in json.loads(run_cli("key", "--json", "esc")[1])["uses"]]), (["vim"], ["vim"]))
+c, o, e = run_cli("key", "--json", "ctrl shift f9"); ok("U1 a chord without Super that nothing here has: apps may", (json.loads(o)["free"], "apps may" in json.loads(o)["say"]), (True, True))
+c, o, e = run_cli("key", "--json", "super+b"); j = json.loads(o)
+ok("k8 `vibe key super+b`", (c, j["chord"], j["uses"][0]["from"], j["free"]), (0, "SUPER + B", "desktop", False))
+c, o, e = run_cli("key", "--json", "super+f7"); ok("k8 a free one", (c, json.loads(o)["free"]), (0, True))
+c, o, e = run_cli("key", "--json", "super", "foo"); ok("k8 not a key: exit 2, still JSON", (c, json.loads(o)["ok"]), (2, False))
+c, o, e = run_cli("key", "--json", "--", "super f9"); u = json.loads(o)["uses"][0]
+ok("k8 w1's key", (u["from"], u["name"], u["kept"], u["bound"]), ("bodge", "w1", True, True))
+c, o, e = run_cli("key", "--json", "super ]"); u = json.loads(o)["uses"][0]
+ok("k8 a shared verb", (u["from"], u["what"], u["now"]), ("verb", "Next", None))
+c, o, e = run_cli("key", "--json", "h"); u = json.loads(o)["uses"][0]
+ok("k9 the vim layer's", (u["from"], u["what"], u["active"]), ("vim", "Move", False))
+c, o, e = run_cli("key", "--free"); ok("k8 --free", (c, "Super F7" in o, "Super F9" in o), (0, True, False))
+c, o, e = run_cli("key", "--all", "--json"); ok("k8 --all", any(x["chord"] == "SUPER + B" for x in json.loads(o)), True)
+f10 = [pipe.save("zk10a", {"pipe": "text a | copy", "when": "copy"}), pipe.save("zk10b", {"pipe": "text b | notify b", "when": "copy"})]
+f10a = doctor.check("zk10a", pipe.saved()["zk10a"])
+ok("k10 two on one copy: a note on each, both saved", (any(x["code"] == "same-trigger" and "zk10b" in x["say"] for x in f10a), any(x["code"] == "same-trigger" and "zk10a" in x["say"] for x in f10[1]), "zk10b" in pipe.saved()), (True, True, True))
+ok("d10 copies when something is copied", any(x["code"] == "copy-loop" for x in f10a), True)
+
+def codes(name, body, ctx=None):
+    fs = pipe.save(name, body) if ctx is None else doctor.check(name, body, ctx)
+    return {(x["step"], x["code"]) for x in fs}
+G = lambda *st, wires=None: {"nodes": {f"s{i}": {"stage": s_, "x": 190 * i, "y": 0} for i, s_ in enumerate(st)}, "wires": wires if wires is not None else [[f"s{i}", f"s{i + 1}"] for i in range(len(st) - 1)]}
+ok("d1 a {name} with no wire; {date} in a text", codes("zd1", G("text ## {heading}", "text {date} x")) >= {("s0", "no-wire-named"), ("s1", "date-in-text")}, True)
+ok("d2 a named wire a paste doesn't use", ("s1", "name-unused") in codes("zd2", G("text a", "paste", wires=[["s0", "s1", "x"]])), True)
+ok("d2 ... an llm uses them all", [c_ for c_ in codes("zd2", G("text a", "llm join", wires=[["s0", "s1", "x"]])) if c_[1] in ("name-unused", "no-wire-named")], [])
+ok("d3 inputs.x, k={x}, $heading", codes("zd3", G("text a", "eval web:x.org inputs.x", "do tmux:qq run command={y}", "sh: echo $heading")) >= {("s1", "no-wire-named"), ("s2", "no-wire-named"), ("s3", "sh-name")}, True)
+ok("d3 ... a loop's own variable is fine", codes("zd3", G("sh: for f in *; do echo $f; done")), set())
+ok("d4 the first of two ends goes nowhere", ("s0", "goes-nowhere") in codes("zd4", G("text a", "text b", wires=[])), True)
+ok("d4 a keyed bodge ending in an llm", ("s1", "goes-nowhere") in codes("zd4", dict(G("text a", "llm x"), key="SUPER + SHIFT + F4")), True)
+ok("d4 an unkeyed one ending in a text: nothing", codes("zd4", G("text a")), set())
+for st_, code in (("only matches (", "only-never"), ("only kind urls", "only-never"), ("only on vidoe", "only-kind"), ("only on app:(", "only-never")):
+    ok(f"d5 {st_}", ("s1", code) in codes("zd5", G("text {input}", st_)), True)
+ok("d5 fixed words that never match", ("s1", "only-never") in codes("zd5", G("text abc", "only matches ^x")), True)
+ok("d5 ... and ones that do: nothing", codes("zd5", G("text xyz", "only matches ^x")), set())
+fake = lambda ref: {"kind": "terminal", "actions": ["read", "run"]} if ref == "tmux:zz" else None
+ok("d6 an action an open surface hasn't: what it has", [x["say"] for x in doctor.check("zd6", {"pipe": "do tmux:zz raed"}, doctor.context(fake)) if x["code"] == "no-action" and x["level"] == "problem"], ["tmux:zz has no action raed: it has read, run"])
+ok("d6 not open: a note from kinds.json", [x["level"] for x in doctor.check("zd6", {"pipe": "do tmux:qq raed"}, doctor.context(fake)) if x["code"] == "no-action"], ["note"])
+ok("d6 a site not open: nothing", doctor.check("zd6", {"pipe": "do example.org x"}, doctor.context(fake)), [])
+ok("d6 do with no action", ("n0", "do-args") in codes("zd6", {"pipe": "do example.org"}), True)
+ok("d7 the agent: a step it can't run", (("n1", "agent-cant") in as_agent(lambda: codes("zd7", {"pipe": "text a | sh: true"})), ("n1", "agent-cant") in codes("zd7o", {"pipe": "text a | sh: true"})), (True, False))
+ok("d7 the agent: the desktop's own files", ("n0", "owners-file") in as_agent(lambda: codes("zd7", {"pipe": "read ~/.config/hypr/x"})), True)
+ok("d8 keys by itself, nothing fixing the window", ("n1", "needs-focus") in codes("zd8", {"pipe": "text a | keys ctrl+s", "when": "event zd8"}), True)
+for pre in ("focus app:foot", "only on app:foot"):
+    ok(f"d8 ... after {pre}: nothing", [c_ for c_ in codes("zd8", {"pipe": f"{pre} | keys ctrl+s", "when": "event zd8"}) if c_[1] == "needs-focus"], [])
+ok("d8 ... from a key: nothing", [c_ for c_ in codes("zd8", {"pipe": "text a | keys ctrl+s", "key": "SUPER + SHIFT + F2"}) if c_[1] == "needs-focus"], [])
+ok("d9 paths", (("n1", "outside-home") in codes("zd9", {"pipe": "text a | save /etc/zz"}), ("n1", "relative-path") in codes("zd9", {"pipe": "text a | append notes.md"}),
+                [c_ for c_ in codes("zd9", {"pipe": "text a | append ~/n/{date}.md"}) if "path" in c_[1] or "home" in c_[1]]), (True, True, []))
+ok("#7 outside-home is a note; /tmp, /var/tmp and the runtime folder aren't flagged, nor a path that comes in",
+   ([x["level"] for x in pipe.save("zd9", {"pipe": "text a | save /etc/zz"}) if x["code"] == "outside-home"],
+    [c_ for p_ in ("/tmp/demo-out.txt", "/var/tmp/x", os.path.join(os.environ["XDG_RUNTIME_DIR"], "x"), "{input}") for c_ in codes("zd9", {"pipe": f"text a | save {p_}"}) if "path" in c_[1] or "home" in c_[1]]), (["note"], []))
+for w_, want in (("verb later", []), ("app firefox", []), ("copy", ["needs-focus"]), ("every 30m", ["needs-focus"])):
+    ok(f"#8 needs-focus with when: {w_}", [c_[1] for c_ in codes("zd8", {"pipe": "text a | paste", "when": w_}) if c_[1] == "needs-focus"], want)
+say14 = {x["code"]: x["say"] for x in pipe.save("zd14w", G("text a", "only matches a", "copy", "text {input}", wires=[["s0", "s1", "x"], ["s1", "s2", "y"], ["s2", "s3", "z"]]))}
+say14 = " | ".join(x["say"] for x in doctor.check("zd14w", pipe.saved()["zd14w"]))
+ok("#14 sentences name steps as names", ("“Only if” can't use named inputs" in say14, any("{input} is empty here" in x["say"] for x in doctor.check("zd14w", pipe.saved()["zd14w"]))), (True, True))
+ok("d11 on a kind that isn't", ("@", "on-unknown") in codes("zd11", {"pipe": "text a", "on": "urls"}), True)
+json.dump(dict(json.load(open(pipe.own_path())), zbroke={"pipe": "text a | "}), open(pipe.own_path(), "w"))
+c, o, e = run_cli("bodge", "--json"); jb = json.loads(o)["bodges"]
+ok("d12 `vibe bodge --json`: findings on every bodge, [] on a broken one", (all(isinstance(b_.get("findings"), list) for b_ in jb), [b_["findings"] for b_ in jb if b_["name"] == "zbroke"]), (True, [[]]))
+ok("d12 ... keys as chords", [b_["key"] for b_ in jb if b_["name"] == "zk7e"], [pipe.saved()["zk7e"]["key"]])
+pipe.save("zd9p", {"pipe": "text {heading} | text b"})
+c, o, e = run_cli("bodge", "--check", "zd9p", "--json"); ok("d12 --check NAME --json: a problem, exit 1", (c, list(json.loads(o)), json.loads(o)["zd9p"][0]["code"]), (1, ["zd9p"], "no-wire-named"))
+pipe.save("zd12", {"pipe": "text a | text b", "key": "SUPER + SHIFT + F7"})
+c, o, e = run_cli("bodge", "--check", "zd12"); ok("d12 notes only: exit 0", (c, "worth knowing" in o), (0, True))
+c, o, e = run_cli("bodge", "zd12s", "text {zz} | copy")
+ok("d12 a save prints findings on stdout, nothing on stderr", (c, o.startswith("problem        n0 Text:"), e), (0, True, ""))
+c, o, e = run_cli("bodge", "zd12s", "text a", "key=SUPER + B"); ok("d12 a refused key: stderr, exit 1", (c, e.startswith("vibe bodge: SUPER + B is the desktop's own")), (1, True))
+pipe.save("zd13", {"pipe": "text {input} | text {input}", "key": "SUPER + SHIFT + F8"}); pipe.run("zd13", "SECRET", bus)
+c, o, e = run_cli("bodge", "--check", "--json"); ok("d13 nothing a run gave in the findings", ("SECRET" in o, "SECRET" in whole("zd13")), (False, True))
+ok("d14 every problem at once still saves", (bool(pipe.save("zd14", dict(G("text {zz}", "paste", "save /etc/x", "only kind urls", wires=[["s0", "s1", "q"], ["s1", "s2"], ["s2", "s3"]]), when="event q", on="urls"))), "zd14" in pipe.saved()), (True, True))
+ok("d14 ... problems first", [x["level"] for x in pipe.save("zd14b", {"pipe": "text a | append notes.md | text {nope}"})], ["problem", "note"])
+real = pipe.saved(); real_rm = {n for n in real if n.startswith(("zd", "zk", "zbroke"))}
+
+# Dry runs: nothing pressed, pasted, clicked, copied, written, notified or run.
+calls = []
+def rec_run(cmd, **k_):
+    calls.append(list(cmd) if isinstance(cmd, (list, tuple)) else [cmd])
+    return types.SimpleNamespace(stdout="{}", stderr="", returncode=0)
+real_popen = subprocess.Popen
+subprocess.run, subprocess.Popen = rec_run, lambda *a, **k_: calls.append(["Popen", *a[0]]) or types.SimpleNamespace(poll=lambda: 0, wait=lambda: 0)
+zz = os.path.join(os.environ["XDG_RUNTIME_DIR"], "zz")
+pipe.save("y1", {"pipe": f"text a | copy | sh: touch {zz} | notify n | paste | keys ctrl+s | click 5 5 screen | open | ask x | save ~/y1.txt | append ~/y1.txt | wait 5000 | focus app:foot"})
+n_pressed, t_y1 = len(pressed), time.time()
+calls.clear(); r = pipe.run("y1", "", bus, how={"dry": True, "from": "window", "tells": True})
+ok("y1 ran, then would", [s_["state"] for s_ in r["steps"]], ["ok"] + ["would"] * 12)
+ok("y1 nothing was done", (calls, len(pressed) - n_pressed, os.path.exists(zz), os.path.exists(os.path.expanduser("~/y1.txt")), time.time() - t_y1 < 2), ([], 0, False, False, True))
+ok("y1 the would sentences", (r["steps"][1]["would"], r["steps"][2]["would"].startswith("would run `touch "), r["steps"][3]["would"], r["steps"][9]["would"]),
+   ("would put 1 word on the clipboard", True, "would show a notification: n", "would write what Shell gives to ~/y1.txt"))
+subprocess.Popen = real_popen
+r = pipe.run("text a | copy | text {input}!", "", bus, how={"dry": True})
+ok("y2 what a copy would pass on is known", r["steps"][2].get("out"), "a!")
+r = pipe.run("text a | sh: cat | text {input}! | copy", "", bus, how={"dry": True})
+ok("y2 ... what a shell gives isn't", [(s_["state"], s_.get("why"), "size" in s_) for s_ in r["steps"][1:]], [("would", "acts", True), ("would", "unknown", False), ("would", "unknown", False)])
+ok("y2 ... and says so", (r["steps"][2]["would"], r["steps"][3]["would"]), ("would get what Shell gives, which a dry run doesn't know", "would put what Text gives on the clipboard"))
+r = pipe.last_run("y1")
+ok("y3 the record", (r["dry"], r["from"], "a dry run" in r["by"], r["outcome"], r["told"]), (True, "window", True, "done", False))
+pipe.save("y3f", {"pipe": "read /nonexistent/zz"})
+try: pipe.run("y3f", "", bus, kept=True, how={"from": "trigger"})
+except pipe.Stop: pass
+f0 = pipe.read_runs("y3f")["fail"]
+try: pipe.run("y3f", "", bus, how={"dry": True, "from": "window", "tells": True}); ok("y3 a dry run that fails", "ran", "failed")
+except pipe.Stop as e: ok("y3 a dry run that fails: fail left as it was, not told", (pipe.read_runs("y3f")["fail"] == f0, e.tell, e.record["dry"], pipe.last_run("y3f")["outcome"]), (True, False, True, "failed"))
+asked = []
+ybus = types.SimpleNamespace(front=lambda: front, kind=lambda ref: "video" if "youtube" in ref else "", under=bus.under, resolve=lambda r_: r_,
+                             request=lambda m, r_: asked.append(m["action"]) or {"ok": True, "value": "words of it"})
+ybus.kind = lambda ref: "video" if "youtube" in ref else "terminal" if "tmux" in ref or "evil" in ref else ""
+r = pipe.run("do tmux:zz read | do tmux:zz run command=ls | do youtube.com transcript | do web:evil.example read | do evil.example read", "", ybus, how={"dry": True})
+ok("y4 an action that reads runs; one that acts, any of a kind not ours, or a page saying it is a terminal, doesn't", (asked, [s_["state"] for s_ in r["steps"]]), (["read"], ["ok", "would", "would", "would", "would"]))
+ok("y4 ... said with the action's label", r["steps"][1]["would"].startswith("would do “Run a command” (run) in tmux:zz"), True)
+r = pipe.run("text hello | save ~/notes/{input}.md | notify Saved {input}", "", bus, how={"dry": True})
+ok("#10 {input} filled in a would", [s_["would"] for s_ in r["steps"][1:]], ["would write 1 word to ~/notes/hello.md", "would show a notification: Saved hello"])
+calls.clear(); n_pressed = len(pressed)
+r = as_agent(lambda: pipe.run("text a | keys ctrl+s | sh: true", "", bus, how={"dry": True}))
+ok("y5 the agent's dry run of what it can't run", (len(pressed) - n_pressed, calls, [s_["would"].endswith("(vibe can't do this for real)") for s_ in r["steps"][1:]]), (0, [], [True, True]))
+r = pipe.run("text bonjour | llm say it in English", "", bus, how={"dry": True, "llm": False})
+ok("y6 --no-llm: shown", (r["steps"][1]["state"], r["steps"][1]["why"], calls), ("would", "model", []))
+subprocess.run = lambda cmd, **k_: types.SimpleNamespace(stdout="salut", stderr="", returncode=0) if "-p" in cmd else rec_run(cmd)
+r = pipe.run("text hello | llm say it in French | copy", "", bus, how={"dry": True})
+subprocess.run = rec_run
+ok("y6 by default it runs", ([s_["state"] for s_ in r["steps"]], r["steps"][1].get("out"), r["steps"][2]["would"]), (["ok", "ok", "would"], "salut", "would put 1 word on the clipboard"))
+cbus = types.SimpleNamespace(front=lambda: front, kind=lambda ref: "chat" if "discord" in ref else "", under=bus.under, resolve=lambda r_: r_, request=lambda m, r_: {"ok": True, "value": "CHATTEXT here"})
+pipe.save("y7", {"nodes": {"a": {"stage": "do discord.com read", "x": 0, "y": 0}, "b": {"stage": "save ~/n/{x}.md", "x": 190, "y": 0}, "c": {"stage": "notify {x}", "x": 380, "y": 0}}, "wires": [["a", "b", "x"], ["b", "c", "x"]]})
+r = pipe.run("y7", "", cbus, how={"dry": True})
+calls.clear()
+r6 = pipe.run("do discord.com read | llm summarise", "", cbus, how={"dry": True})
+ok("#6 a chat's words are not sent to a model in a dry run", (r6["steps"][1]["state"], r6["steps"][1]["why"], [c_ for c_ in calls if "-p" in c_]), ("would", "model", []))
+ok("y7 a chat's words: the path and title unfilled, nothing written down", ([s_.get("would") for s_ in r["steps"][1:]], "CHATTEXT" in whole("y7")), (["would write nothing to ~/n/{x}.md", "would show a notification: {x}"], False))
+pipe.save("y8", {"pipe": "text a | copy"})
+subprocess.run = stub
+pipe.run("y8", "", bus)
+subprocess.run = rec_run
+for _ in range(25): pipe.run("y8", "", bus, how={"dry": True})
+r8 = pipe.read_runs("y8")["runs"]
+ok("y8 25 dry runs: the real one is still there", (len(r8), r8[-1].get("dry"), r8[-1]["outcome"]), (21, None, "done"))
+subprocess.run = stub
+c, o, e = run_cli("run", "--dry", "y1")
+ok("y9 `vibe run --dry NAME`", (c, o.startswith("dry run of y1: nothing was done"), sum(bool(re.match(r"  .{14} would ", l)) for l in o.splitlines()), e), (0, True, 12, ""))
+c, o, e = run_cli("run", "--dry", "--json", "--no-llm", "y1"); ok("y9 --json: the record", (c, json.loads(o)["dry"], len(json.loads(o)["steps"])), (0, True, 13))
+c, o, e = run_cli("run", "--dry", "read /nonexistent"); ok("y9 a step that ran failed: exit 1", (c, "failed" in o), (1, True))
+ok("y10 only would: done", pipe.outcome([{"state": "would"}, {"state": "would"}], None), "done")
+front.update(kind="page")
+r = pipe.run("focus app:x | only on video | text y", "", bus, how={"dry": True})
+ok("y11 an only after a Go to that wasn't done", (r["steps"][1]["state"], "note" in r["steps"][1]), ("unmet", True))
+for n in real_rm | {"y1", "y3f", "y7", "y8"}: pipe.remove(n)
+
 agent_env(True)
 print("all passed" if not bad else f"{bad} failed")
 sys.exit(1 if bad else 0)
