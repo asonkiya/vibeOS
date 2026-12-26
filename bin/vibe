@@ -29,15 +29,18 @@ focused instance, else the first.
                                 what TEXT (default: the selection) is and what can be done
                                 with it, as JSON (plumb/rules.json); --do runs one of the verbs
   vibe selection                the text selected right now, in whatever app
-  vibe run 'PIPE' | NAME [INPUT]
+  vibe run 'PIPE' | [--kept] NAME [INPUT]
                                 a bodge: stages joined with |, e.g.
                                 'do youtube.com transcript | save ~/notes/{date}.txt | notify Saved'
-                                (plumb/pipe.py lists the stages), or a saved one by name
+                                (plumb/pipe.py lists the stages), or a saved one by name;
+                                --kept: only if the owner has kept it as it is now
   vibe bodge [NAME 'PIPE' [title=.. on=KIND key='SUPER + F9']] | -d NAME
                                 saved bodges: list, save, delete. `on` makes it a verb for
                                 that kind of thing (url, file, text, any...), `key` binds it
   vibe bodge NAME --json '{"nodes": {"a": {"stage": "..", "x": 40, "y": 60}}, "wires": [["a", "b"]], "title": ..}'
-                                a bodge that branches or joins (plumb/pipe.py); --keep NAME: the owner's yes
+                                a bodge that branches or joins (plumb/pipe.py); --keep NAME [DIGEST]:
+                                the owner's yes (refused if it changed from DIGEST); --revert NAME:
+                                back to what it was before the agent changed it
   vibe macro start|stop|cancel  record keys, clicks and window changes into a bodge (Super+Shift+M)
   vibe event NAME [TEXT]        say that something happened: bodges whose `when` is
                                 `event NAME` run, with TEXT as their input
@@ -308,11 +311,15 @@ def bus_hands():
         r = subprocess.run(["qs", "-p", os.path.join(REPO, "shell"), "ipc", "call", "bus", "focused"], capture_output=True, text=True)
         try: f = json.loads(r.stdout or "null") or {}
         except ValueError: f = {}
-        return {"kind": f.get("kind", ""), "surface": f.get("surface", ""), "app": (hypr("activewindow") or {}).get("class", "")}
+        w = hypr("activewindow") or {}
+        return {"kind": f.get("kind", ""), "surface": f.get("surface", ""), "app": w.get("class", ""), "title": w.get("title", "")}
     def under(x, y):
-        """The kind of surface shown by the window at a spot on the screen."""
+        """The kind of surface shown by the window at a spot on the screen ("chat" for a chat app
+        whatever the bus says)."""
         for w in scene_data()["windows"]:
-            if w["x"] <= x <= w["x"] + w["w"] and w["y"] <= y <= w["y"] + w["h"]: return (w["surface"] or {}).get("kind") or ""
+            if w["x"] <= x <= w["x"] + w["w"] and w["y"] <= y <= w["y"] + w["h"]:
+                s = w["surface"] or {}
+                return "chat" if pipe.chatty({"kind": s.get("kind"), "surface": s.get("surface"), "app": w["class"], "title": w["title"]}) else s.get("kind") or ""
         return ""
     return types.SimpleNamespace(resolve=lambda ref: resolve(asyncio.run(snapshot())[0], ref),
                                  request=lambda msg, reply: asyncio.run(request(msg, reply, timeout=30)),
@@ -337,18 +344,23 @@ def plumb_cmd(rest):
             if b.get("on") in (t["kind"], "any") or (b.get("on") == "text" and t["kind"] == "word")]
     if verb is None:
         out({"thing": {k: t[k] for k in ("kind", "title", "fields")}, "verbs": plumb.verbs(t) + mine}); return 0
-    if verb.startswith("bodge:"): return run_pipe([verb[6:], thing_value(t)])
+    if verb.startswith("bodge:"): return run_pipe(["--kept", verb[6:], thing_value(t)])
     err = plumb.do(t, verb)
     if err: print(err, file=sys.stderr)
     return 1 if err else 0
 
 def run_pipe(rest):
+    kept = rest[:1] == ["--kept"]
+    if kept: rest = rest[1:]
+    if not rest: print(__doc__.strip(), file=sys.stderr); return 2
     try:
-        result = pipe.run(rest[0], " ".join(rest[1:]), bus_hands())
+        result = pipe.run(rest[0], " ".join(rest[1:]), bus_hands(), kept)
     except pipe.Stop as e:
         print(f"vibe run: {e}", file=sys.stderr)
-        if not sys.stderr.isatty(): subprocess.run(["notify-send", "Bodge stopped", str(e)[:300]], capture_output=True)
-        return 1
+        code = getattr(e, "code", 1)
+        # A trigger's run that found nothing to run: `vibe triggers` logs it and tries again.
+        if not sys.stderr.isatty() and not (code == 3 and os.environ.get("VIBEOS_TRIGGERED")): subprocess.run(["notify-send", "Bodge stopped", str(e)[:300]], capture_output=True)
+        return code
     if result and sys.stdout.isatty() or not sys.stdout.isatty(): sys.stdout.write(result if result.endswith("\n") or not result else result + "\n")
     return 0
 
@@ -358,14 +370,17 @@ def bodge_cmd(rest):
             if not pipe.remove(rest[1]): print(f"no bodge named {rest[1]}", file=sys.stderr); return 1
             return 0
         if rest[:1] == ["--json"] and len(rest) == 1:       # what the Bodges window draws
-            ann, _ = asyncio.run(snapshot())
+            try: ann, _ = asyncio.run(snapshot())
+            except OSError: ann = {}                        # the bus is down: the bodges without what is open now
             acts = [{"stage": f"do {a['surface'].split(':', 1)[1]} {x}", "title": x, "hint": a["surface"].split(":", 1)[1], "kind": a.get("kind", "")}
                     for a in ann.values() for x in a.get("actions", []) if ":" in a.get("surface", "")]
             seen = set(); acts = [a for a in acts if not (a["stage"] in seen or seen.add(a["stage"]))]
             out({"bodges": pipe.listing(), "catalog": [{"stage": c[0], "title": c[1], "hint": c[2]} for c in pipe.CATALOG], "actions": acts})
             return 0
-        if rest[:1] == ["--keep"] and len(rest) == 2:
-            pipe.keep(rest[1]); return 0
+        if rest[:1] == ["--keep"] and len(rest) in (2, 3):
+            pipe.keep(rest[1], rest[2] if len(rest) == 3 else None); return 0
+        if rest[:1] == ["--revert"] and len(rest) == 2:
+            pipe.revert(rest[1]); return 0
         if len(rest) >= 2:
             if not re.fullmatch(r"[\w.-]+", rest[0]): print("a bodge's name is letters, digits, . _ -", file=sys.stderr); return 1
             if rest[1] == "--json":                         # the whole thing: {pipe | nodes+wires, title, on, key}; `-` reads stdin
@@ -377,8 +392,10 @@ def bodge_cmd(rest):
     except (pipe.Stop, ValueError) as e: print(f"vibe bodge: {e}", file=sys.stderr); return 1
     k = pipe.kept_list()
     for n, b in sorted(pipe.saved().items()):
-        extra = "  ".join(f"{k_}={b[k_]}" for k_ in ("on", "key", "when") if b.get(k_)) + ("" if k.get(n) == pipe.digest(b) else "  not kept")
-        line = pipe.as_pipe(pipe.graph(b)) or f"(a graph of {len(b.get('nodes', {}))} steps)"
+        extra = "  ".join(f"{k_}={b[k_]}" for k_ in ("on", "key", "when") if b.get(k_)) + ("" if pipe.matches(k.get(n), b) else "  not kept") \
+                + ("  (--revert: the agent changed it)" if isinstance(b.get("previous"), dict) else "")
+        try: line = pipe.as_pipe(pipe.graph(b)) or f"(a graph of {len(b.get('nodes', {}))} steps)"
+        except pipe.Stop as e: line = f"(broken: {e})"
         print(f"{n:<18} {line}" + (f"    [{extra.strip()}]" if extra.strip() else ""))
     return 0
 
@@ -388,14 +405,24 @@ def macro_cmd(rest):
     rec = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "vibeos", "macro.rec")
     sub = rest[0] if rest else ""
     if os.environ.get("VIBEOS_AGENT"): print("recording is the owner's to start", file=sys.stderr); return 1
+    # Started from the shell (BodgeState's Process, a child of qs): its panel knows already.
+    cli = not re.search(r"\bqs\b|quickshell", pipe.cmdline(os.getppid()))
+    def tell_shell(fn):
+        if not cli: return
+        try: subprocess.run(["qs", "-p", os.path.join(REPO, "shell"), "ipc", "call", "bodges", fn], capture_output=True, timeout=3)
+        except (OSError, subprocess.SubprocessError): pass
     if sub == "start":
         r = subprocess.run(["hyprctl", "eval", "return VibeMacro.start()"], capture_output=True, text=True)
         if "rror" in r.stdout: print(r.stdout.strip(), file=sys.stderr); return 1
+        tell_shell("recordingStarted")      # the panel, when started from here
         return 0
     if sub in ("stop", "cancel"):
         subprocess.run(["hyprctl", "eval", "return VibeMacro.stop()"], capture_output=True, text=True)
         try: text = open(rec).read(); os.remove(rec)
         except OSError: text = ""
+        # The shell's panel, when this came from the command line (were it sent from the shell's
+        # own stop it would be a no-op: BodgeState.stopRecording sets recording false first).
+        tell_shell("cancelRecording")
         if sub == "cancel": return 0
         if "--clicked" in rest: text = re.sub(r"(^|\n)c\t[^\n]*(\nf\t[^\n]*)*\n?$", r"\1", text)      # the click on Stop itself
         stages = pipe.from_recording(text)
@@ -425,6 +452,11 @@ def triggers_cmd():
         _snap = None
         w = hypr("activewindow") or {}
         return bool(w) and bool(private_windows([w]))
+    if not os.environ.get("VIBEOS_AGENT"):
+        d = pipe.read_saved()
+        try:
+            if d is not None: pipe.tidy(d, prune=False); pipe.write_keys(d)       # kept entries of the old kind rewritten; the keys file where it lives now
+        except (OSError, pipe.Stop) as e: triggers.log(f"at start: {e}")
     triggers.serve(os.path.abspath(__file__), events_path(), front_private)
     return 0
 
@@ -534,7 +566,11 @@ def main():
     if cmd == "bodge":
         return bodge_cmd(rest)
     if cmd == "event" and rest:
-        with open(events_path(), "a") as f: f.write(json.dumps({"name": rest[0], "text": " ".join(rest[1:])}) + "\n")
+        # Raised by the agent, or while one of its runs is going (a verb through `qs ipc` comes
+        # from the shell, without VIBEOS_AGENT): what it starts runs as the agent's.
+        e = {"name": rest[0], "text": " ".join(rest[1:])}
+        if os.environ.get("VIBEOS_AGENT") or pipe.agent_running(): e["agent"] = True
+        with open(events_path(), "a") as f: f.write(json.dumps(e) + "\n")
         return 0
     if cmd == "triggers":
         return triggers_cmd()

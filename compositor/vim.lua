@@ -37,7 +37,7 @@
 --
 -- Editing this file: Hyprland only runs it on a config reload
 -- (compositor/reload-watch.sh does that on save; `hyprctl reload` by hand).
-local M = { modes = {}, ctx = {}, typed = {}, field = false, estatus = nil, addr = nil, count = "", op = nil, g = false, obj = nil, visual = false, last = nil, rec = nil, one = false }
+local M = { modes = {}, ctx = {}, typed = {}, field = false, estatus = nil, addr = nil, win = nil, covered = nil, back = nil, count = "", op = nil, g = false, obj = nil, visual = false, last = nil, rec = nil, one = false }
 
 -- File managers and file dialogs. Nothing outside an app can tell whether the
 -- focus is in a list of files or in a text field, and dd must not mean "select
@@ -137,6 +137,11 @@ function M.setup(o)
     -- would arrive as Ctrl+Shift+End and select. Keys wait for the real
     -- modifiers to come up.
     local MODKEY = { [50] = true, [62] = true, [37] = true, [105] = true, [64] = true, [108] = true, [133] = true, [134] = true }
+    -- And a key we pass on as itself (Escape, Space) waits for the real one to come
+    -- up: pressed on the second keyboard while the same key was still down on the
+    -- first (its press taken by our bind), it left Hyprland's key state out of step,
+    -- and the next real press of that key was lost, in whatever had the focus.
+    local SAME = { [9] = true, [65] = true }
     local mods = held
     local function go()
         if #out == 0 or next(mods) then return end
@@ -161,7 +166,7 @@ function M.setup(o)
     local function badge()
         local w, mode = hl.get_active_window(), "insert"
         local shownPending = nil
-        if w and M.modes[w.address] then
+        if w and M.addr == w.address and M.modes[w.address] then    -- not while a panel has the keys (M.addr is nil then)
             if fielded() then mode = M.estatus and M.estatus[1] or "normal"; shownPending = M.estatus and M.estatus[2] or ""
             else mode = M.visual and "visual" or (listy() and "files" or "normal") end
         end
@@ -330,9 +335,56 @@ function M.setup(o)
     end
     M.press = press
 
+    -- A shell panel that has the keyboard (Spotlight, the HUD, Bodges...) is not the
+    -- window under it: while one is up, none of the binds here may take its keys.
+    -- keyboard_interactivity is the layer-shell protocol's: 0 none, 1 exclusive (the
+    -- layer keeps the keyboard), 2 on demand (it has it until something else is
+    -- clicked). Hyprland says nothing about which surface has the keyboard, so an
+    -- on-demand layer covers until a click lands outside every layer that takes
+    -- keys (M.back), and a new on-demand layer covers again. The shell's own
+    -- on-demand panels fill the screen and close on a click outside, so for them
+    -- this is simply "while open"; it matters for other clients' smaller ones.
+    local function get(o, k) local ok, v = pcall(function() return o[k] end); if ok then return v end end
+    local function grabs(l)
+        local k = get(l, "keyboard_interactivity")
+        if k == nil or k == 0 or k == false or k == "none" then return 0 end
+        if k == 2 or k == "on_demand" or k == "ondemand" then return 2 end
+        return 1
+    end
+    local function xy(v) if type(v) == "table" then return v.x or v[1], v.y or v[2] end end
+    local function inside(l, px, py)          -- a layer whose box can't be read is everywhere
+        local x, y = xy(get(l, "at"))
+        local w, h = xy(get(l, "size"))
+        if not (x and w) then x, y, w, h = get(l, "x"), get(l, "y"), get(l, "w") or get(l, "width"), get(l, "h") or get(l, "height") end
+        if type(x) ~= "number" or type(y) ~= "number" or type(w) ~= "number" or type(h) ~= "number" then return true end
+        return px >= x and px < x + w and py >= y and py < y + h
+    end
+    local function covered()
+        for _, l in ipairs(hl.get_layers() or {}) do
+            local g = grabs(l)
+            if g == 1 or (g == 2 and not M.back) then return true end
+        end
+        return false
+    end
+    local seen = {}
+    local function demand()                    -- an on-demand layer that wasn't there before has the keyboard
+        local now, new = {}, false
+        for _, l in ipairs(hl.get_layers() or {}) do
+            if grabs(l) == 2 then
+                local id = tostring(get(l, "address") or l)
+                now[id] = true
+                if not seen[id] then new = true end
+            end
+        end
+        seen = now
+        if new then M.back = false end
+    end
+    local focus
+
     local TOKEN = { ["<"] = "<lt>", ["|"] = "<Bar>", ["\\"] = "<Bslash>" }
     local function bind(keys, name, opts)
         local h = hl.bind(keys, function()
+            if covered() then return focus() end                          -- a panel came up a moment ago: focus() lets go of the keys
             if M.wait then M.wait[#M.wait + 1] = name; return end        -- until we know whose keys these are
             if fielded() then return engine(TOKEN[name] or name) end     -- a text field: Neovim's
             press(name); go()
@@ -360,23 +412,35 @@ function M.setup(o)
     end
     bind("SPACE", "<Space>")
 
-    -- A shell panel that has the keyboard (Spotlight, the HUD, Bodges...) is not the
-    -- window under it: while one is up, the window's Normal mode must not take its keys.
-    local function covered()
-        for _, l in ipairs(hl.get_layers() or {}) do
-            if (l.keyboard_interactivity or 0) ~= 0 then return true end
-        end
-        return false
-    end
-    local function focus()
+    -- Which window the keys are for. Only another window ends what was under way
+    -- (Visual, r, d or a count, a wait); a panel coming and going leaves it, and
+    -- the window gets its mode back as it was when the panel goes.
+    focus = function()
         local w = hl.get_active_window()
-        local ok = w and eligible(w) and on() and not covered()
-        M.addr = ok and w.address or nil
-        if ok and M.ctx[w.address] == nil then M.ctx[w.address] = files(w) and "list" or "text" end
-        M.visual = false; M.one = false; M.wait = nil; clear()
-        if esc then esc:set_enabled(ok and true or false) end
-        enable((ok and M.modes[w.address] == true) or false)
+        local addr = w and w.address or nil
+        local was = M.covered
+        M.covered = covered()
+        if addr ~= M.win then M.win = addr; M.visual = false; M.one = false; M.oneBack = false; M.wait = nil; clear() end
+        if M.covered and not was and M.one then M.one = false; M.oneBack = true end   -- a panel ends an r: the character stays selected until it goes
+        local ok = (w and eligible(w) and on() and not M.covered) and true or false
+        M.addr = ok and addr or nil
+        if ok and M.ctx[addr] == nil then M.ctx[addr] = files(w) and "list" or "text" end
+        if esc then esc:set_enabled(ok) end
+        enable(ok and M.modes[addr] == true and not M.one)        -- after r the next key is the app's
+        local jk = M.addr and "1" or "0"                            -- may apps/vibeos-ime take jk back out of a field? Not in a panel's,
+        if jk ~= M.jk then                                           -- nor in a window this file leaves alone (SKIP), nor with vim off
+            local f = io.open(rundir .. "/vim-jk", "w")
+            if f then f:write(jk); f:close(); M.jk = jk end
+        end
+        if ok and was and M.oneBack then                            -- back from the panel that ended an r: let go of its character
+            M.oneBack = false; send("", "Left"); go(); return badge()
+        end
+        if ok and was and M.modes[addr] and M.field and not M.wait and ime() then return ask() end   -- back in its field: offer it to Neovim again
         badge()
+    end
+    local function refresh()                   -- a layer came or went, or a click: only a change of who has the keys matters
+        demand()
+        if covered() ~= M.covered then focus() end
     end
     -- Entering Normal mode with a text field focused: the input method is asked
     -- whether it can see the field's whole text ("@enter"; it answers with
@@ -389,6 +453,11 @@ function M.setup(o)
         badge()
     end
     esc = hl.bind("ESCAPE", function()
+        if covered() then                         -- a panel has the keys (it came up a moment ago): its Escape, passed on
+            focus()
+            if hands() then send("", "Escape"); go() end
+            return
+        end
         if not M.addr then return end
         if not M.modes[M.addr] then               -- into Normal mode; the app doesn't see this one
             if not hands() then                    -- no keyboard to press keys with: Escape stays Escape
@@ -425,25 +494,40 @@ function M.setup(o)
     VibeVim = {
         keys = function(m, key) send(m or "", key); go() end,   -- press a chord for someone else (the shell's shared verbs)
         field = function(kind)                 -- the focus is in a text field ("text"), or isn't (false)
+            if covered() then return end       -- a panel's own field (Spotlight's): not the window's, and not ours to offer Neovim
             M.field = kind or false
             M.estatus = nil
             if M.wait and not M.field then settle(false) end
+            if M.wait and M.field then engine("@enter") end   -- a field came while asking (back from a panel): ask about this one
             if M.field and M.addr and M.modes[M.addr] and not M.wait then ask() end   -- already in Normal mode: offer it the field
             badge()
         end,
         probe = function(yes) settle(yes and true or false) end,   -- it can (or can't) see the whole text
         insert = function() leave() end,       -- Neovim went to Insert mode (i, a, cw...): typing is the app's
         normal = function()                    -- jk was typed in a field: as Escape there
-            if not M.addr or M.modes[M.addr] then return end
+            if not M.addr or M.modes[M.addr] or covered() then return end
             M.modes[M.addr] = true; M.visual = false; M.estatus = nil; clear(); enable(true)
             ask()
         end,
         status = function(mode, keys) M.estatus = { mode, keys or "" }; badge() end,
     }
 
-    hl.on("window.active", focus)
-    local function layers() hl.timer(focus, { timeout = 40, type = "oneshot" }) end
+    hl.on("window.active", function() focus() end)
+    local function layers() refresh(); hl.timer(refresh, { timeout = 40, type = "oneshot" }) end   -- now, and once the layer is in the list
     hl.on("layer.opened", layers); hl.on("layer.closed", layers)
+    -- A click outside every layer that takes keys gives an on-demand one's keyboard
+    -- back to the windows; one inside such a layer gives it to the layer.
+    for _, btn in ipairs({ 272, 273, 274 }) do
+        hl.bind("mouse:" .. btn, function()
+            local c = hl.get_cursor_pos()
+            if not c then return end
+            local back = true
+            for _, l in ipairs(hl.get_layers() or {}) do
+                if grabs(l) ~= 0 and inside(l, c.x, c.y) then back = false; break end
+            end
+            if back ~= M.back then M.back = back; hl.timer(refresh, { timeout = 40, type = "oneshot" }) end
+        end, { non_consuming = true, ignore_mods = true })
+    end
     -- A window that is gone takes its mode with it (addresses get used again).
     local function forget()
         hl.timer(function()
@@ -451,6 +535,7 @@ function M.setup(o)
             local ctx = {}
             for _, w in ipairs(hl.get_windows() or {}) do live[w.address] = M.modes[w.address]; ctx[w.address] = M.ctx[w.address] end
             M.modes = live; M.ctx = ctx
+            focus()                              -- the window in front may be another now, or none
         end, { timeout = 60, type = "oneshot" })
     end
     hl.on("window.destroy", forget); hl.on("window.close", forget)
@@ -459,11 +544,15 @@ function M.setup(o)
         if code == 36 and state == 1 and M.addr and M.ctx[M.addr] == "text" and files(hl.get_active_window()) then
             M.ctx[M.addr] = "list"; M.typed[M.addr] = nil       -- Return: the field (rename, search, path) is done
         end
-        if MODKEY[code] then
+        if MODKEY[code] or SAME[code] then
             mods[code] = state == 1 or nil
-            if state == 0 then go(); engineFlush() end
+            if state == 0 then go(); engineFlush()
+            elseif SAME[code] then          -- a release that never comes must not hold the keys back for good
+                hl.timer(function() if mods[code] then mods[code] = nil; go(); engineFlush() end end, { timeout = 1500, type = "oneshot" })
+            end
         end
-        if not M.one or state ~= 1 then return end
+        if not M.one or state ~= 1 or not M.addr then return end
+        if held[133] or held[134] then return end                     -- a desktop shortcut (Super+Space), not the replacement
         if code == 50 or code == 62 or code == 37 or code == 105 or code == 64 or code == 108 or code == 133 or code == 134 or code == 9 then return end   -- modifiers, Escape
         if code == 113 or code == 114 or code == 111 or code == 116 or code == 110 or code == 115 then return end   -- the arrows we press ourselves
         M.one = false

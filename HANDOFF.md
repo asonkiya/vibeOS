@@ -1,6 +1,6 @@
 # Handoff: starting vibeOS development in Claude Code
 
-Written 2026-12-18 from a research and feasibility session. Nothing has been built. Commands marked **untested** were not run end to end.
+Written 2026-12-18 from a research and feasibility session. This was the starting plan: the desktop has since been built (milestones 1-6 and more), so read `CLAUDE.md` for the current state. Commands marked **untested** were not run end to end.
 
 ## The setup: two places, one repo
 

@@ -20,12 +20,12 @@ LazyLoader {
     MouseArea { anchors.fill: parent; onClicked: SystemState.shortcutsOpen = false }
 
     readonly property var groups: [
-      ["Everyday", [["Super Space", "Spotlight search"], ["Super Tab", "Switch apps"], ["Super ↑", "Mission Control"], ["Super Shift V", "Clipboard history"], ["Super ,", "System Settings"], ["Super Return", "New terminal"],
+      ["Everyday", [["Super Space", "Spotlight search"], ["Super Tab", "Switch apps"], ["Super Shift Tab", "Switch apps, backwards"], ["Super Esc", "Cancel the app switcher"], ["Super ↑", "Mission Control"], ["Super Shift V", "Clipboard history"], ["Super ,", "System Settings"], ["Super Return", "New terminal"],
                     ["Super A", "Ask vibe to change the desktop"], ["Super ] / [", "Next / previous, whatever that is here: chapter, unread chat, tab"], ["Super S", "Search in the app in front"], ["Super Y", "Copy a link to this page"], ["Super D", "Save this page for later"], ["Super E", "Act on what is selected: open, search, copy, ask vibe"], ["Super Alt A", "Point at something, then ask vibe to change it"], ["Super B", "Bodges: steps wired together, and macros"], ["Super Shift M", "Record a macro (again to stop)"], ["Super Shift A", "The agent's desktop: watch or take over, and back"], ["Super Shift D", "Day / night (Super Ctrl D: automatic)"], ["Super /", "This sheet"]]],
-      ["Windows", [["Super Q", "Quit the app"], ["Super Shift W", "Close window"], ["Super `", "Next window of the app"], ["Super Alt H", "Hide the app"], ["Super M", "Minimize (the dock brings it back)"], ["Super F", "Full screen"], ["Super V", "Float / tile"],
+      ["Windows", [["Super Q", "Quit the app"], ["Super Shift W", "Close window"], ["Super `", "Next window of the app"], ["Super Alt H", "Hide the app"], ["Super M", "Minimize (the dock brings it back)"], ["Super F", "Full screen"], ["Super Shift Q", "Log out (asks first)"], ["Super V", "Float / tile"],
                    ["Super Ctrl ← → ↑ ↓", "Snap to a half"], ["Super Ctrl U I J K", "Snap to a quarter"],
                    ["Super Ctrl F / C / R", "Fill, centre, restore"],
-                   ["Super Shift S", "Screenshot an area"], ["Super Print", "Screenshot the screen"],
+                   ["Super Shift S", "Screenshot an area"], ["Print", "Screenshot an area"], ["Super Print", "Screenshot the screen"],
                    ["Super H J K L", "Focus left, down, up, right"], ["Super drag", "Move a window"],
                    ["Super right-drag", "Resize a window"]]],
       ["Desktops", [["Super 1 – 9", "Go to desktop"], ["Super Alt ← →", "Previous / next desktop"], ["Super Shift 1 – 9", "Move window there"],
@@ -36,7 +36,7 @@ LazyLoader {
                   ["v  then y / d", "Select, then copy or cut"], ["H L  -  /", "Back, forward, up a folder, find"], ["i  a  A", "Back to typing"]]],
       ["Vim, on a page (Esc)", [["j k d u gg G", "Scroll"], ["f / F", "Letters on links (F: new tab)"], ["gi", "First text field"], ["H L  yy", "Back, forward; copy address"]]],
       ["Panels", [["Super C", "Control Center"], ["Super N", "Notification Center"], ["Super Ctrl Q", "Lock screen"],
-                  ["Super Ctrl Shift R", "Restart the shell (if it's stuck)"]]],
+                  ["Super Shift R", "Reload the compositor config"], ["Super Ctrl Shift R", "Restart the shell (if it's stuck)"]]],
     ]
 
     Rectangle {

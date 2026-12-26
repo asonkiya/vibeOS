@@ -183,7 +183,7 @@ LazyLoader {
           else if (k === "w" && win.node) { BodgeState.wireTo = ""; BodgeState.mode = "wire"; }
           else if (k === "m" && win.node && ins.count) ins.itemAt(0).grab();
           else if ((k === "d" || k === "x") && win.node) S.removeNode(S.sel);
-          else if (k === "r" && S.name) S.run(S.name);
+          else if (k === "r" && S.name) S.run(S.name, false);
           else if (k === "u") S.undoLast();
           else if (k === "n") S.create();
           else if (k === "K" && win.cur && !win.cur.kept) S.keepIt(S.name);
@@ -281,10 +281,12 @@ LazyLoader {
             Small { visible: !BodgeState.g.wires.some(w => w[1] === BodgeState.sel); text: "What the bodge starts with" }
             Repeater {
               id: ins
+              onItemAdded: (i, item) => item.done.connect(() => keys.forceActiveFocus())
               model: BodgeState.g.wires.filter(w => w[1] === BodgeState.sel)
               Row {
                 required property var modelData
                 required property int index
+                signal done()
                 function grab(): void { nm.forceActiveFocus(); nm.selectAll(); }
                 spacing: 6
                 Label { anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 84); elide: Text.ElideRight; text: (BodgeState.g.nodes[modelData[0]] || {}).title || "" }
@@ -302,10 +304,10 @@ LazyLoader {
                     Small { anchors.verticalCenter: parent.verticalCenter; visible: !parent.text && !parent.activeFocus; text: "the input" }
                     Keys.onPressed: e => {
                       const next = e.key === Qt.Key_Tab ? ins.itemAt(index + 1) : null;
-                      if (e.key === Qt.Key_Escape) { text = modelData[2] || ""; keys.forceActiveFocus(); }
+                      if (e.key === Qt.Key_Escape) { text = modelData[2] || ""; done(); }
                       else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) {
                         BodgeState.nameWire(modelData[0], modelData[1], text);
-                        if (next) next.grab(); else keys.forceActiveFocus();
+                        if (next) next.grab(); else done();
                       }
                       else return;
                       e.accepted = true;
@@ -396,7 +398,7 @@ LazyLoader {
             anchors { right: parent.right; rightMargin: 16 }
             y: 16; spacing: 6
             visible: !!win.cur
-            Btn { label: "Run"; k: "r"; primary: true; onClicked: BodgeState.run(BodgeState.name) }
+            Btn { label: "Run"; k: "r"; primary: true; onClicked: BodgeState.run(BodgeState.name, false) }
             Btn { label: "Add a step"; k: "a"; onClicked: { BodgeState.mode = "add"; } }
             Btn { label: "Delete"; k: "D"; onClicked: BodgeState.remove(BodgeState.name) }
           }
@@ -411,6 +413,7 @@ LazyLoader {
               id: nk; anchors.centerIn: parent; spacing: 10
               Label { anchors.verticalCenter: parent.verticalCenter; text: "vibe wrote or changed this. It has no key and is offered nowhere until you keep it." }
               Btn { label: "Keep"; k: "K"; primary: true; onClicked: BodgeState.keepIt(BodgeState.name) }
+              Btn { visible: !!win.cur && win.cur.previous; label: "Undo the change"; onClicked: BodgeState.revert(BodgeState.name) }
             }
           }
 
@@ -554,7 +557,7 @@ LazyLoader {
           Rectangle { width: parent.width; height: 1; color: Qt.alpha(Theme.text, 0.1) }
           Row {
             x: 14; y: 9; spacing: 10
-            Label { text: "Last run"; font.weight: Font.DemiBold }
+            Label { text: BodgeState.error && !BodgeState.busy ? "Not done" : "Last run"; font.weight: Font.DemiBold }
             Small {
               anchors.baseline: parent.children[0].baseline
               color: BodgeState.error || (win.cur && win.cur.last && !win.cur.last.ok) ? Theme.urgent : win.faint

@@ -144,8 +144,18 @@ Singleton {
     saver.exec({ command: [vibe, "bodge", n, "--json", JSON.stringify({ title: "New bodge", nodes: {}, wires: [] })] });
   }
   function remove(n: string): void { tool.exec({ command: [vibe, "bodge", "-d", n] }); }
-  function keepIt(n: string): void { tool.exec({ command: [vibe, "bodge", "--keep", n] }); }
-  Process { id: tool; onExited: root.refresh() }
+  // The digest is of the bodge as drawn: one changed since is refused, not kept.
+  function keepIt(n: string): void {
+    const b = list.find(x => x.name === n);
+    error = "";
+    tool.exec({ command: [vibe, "bodge", "--keep", n].concat(b && b.digest ? [b.digest] : []) });
+  }
+  function revert(n: string): void { error = ""; tool.exec({ command: [vibe, "bodge", "--revert", n] }); }
+  Process {
+    id: tool
+    stderr: StdioCollector { onStreamFinished: if (text.trim()) root.error = text.trim().replace(/^vibe bodge: /, "") }
+    onExited: root.refresh()
+  }
 
   // Whether a bodge presses keys, pastes or clicks: those go to the window in front,
   // which must not be one of the shell's own.
@@ -153,13 +163,15 @@ Singleton {
     const b = list.find(x => x.name === n);
     return !!b && Object.values(b.graph.nodes).some(x => /^(keys|paste|click|drag)\b/.test(x.stage));
   }
-  function run(n: string): void {
+  // `kept`: only if the owner has kept it as it is now (Spotlight); the window and the card run what is shown.
+  function run(n: string, kept: bool): void {
     if (busy) return;
     busy = true; error = "";
-    if (hands(n)) { open = false; later.n = n; later.start(); }
-    else runner.exec({ command: [vibe, "run", n] });
+    const cmd = [vibe, "run"].concat(kept ? ["--kept"] : [], [n]);
+    if (hands(n)) { open = false; later.cmd = cmd; later.start(); }
+    else runner.exec({ command: cmd });
   }
-  Timer { id: later; property string n; interval: 400; onTriggered: runner.exec({ command: [root.vibe, "run", n] }) }
+  Timer { id: later; property var cmd; interval: 400; onTriggered: runner.exec({ command: later.cmd }) }
   Process {
     id: runner
     stderr: StdioCollector { onStreamFinished: root.error = text.trim().replace(/^vibe run: /, "") }
@@ -208,6 +220,7 @@ Singleton {
     function open(name: string): void { if (name) root.show(name); else root.open = true; }
     function close(): void { root.open = false; }
     function record(): void { root.record(); }
+    function recordingStarted(): void { if (!root.recording) { root.recorded = []; root.open = false; root.recording = true; } }
     function cancelRecording(): void { if (root.recording) root.stopRecording(false, false); }
     function state(): string {
       return JSON.stringify({ open: root.open, name: root.name, sel: root.sel, mode: root.mode, wireTo: root.wireTo, wires: root.g.wires.length, busy: root.busy, error: root.error, recording: root.recording,

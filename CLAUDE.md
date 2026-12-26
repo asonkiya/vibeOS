@@ -123,9 +123,8 @@ Browser and apps (2026-12-21, `research/app-customization.md`): mods verified en
 - Wi-Fi, Bluetooth and brightness UI: the VM has none of that hardware.
 - Idle lock (`idleLockMinutes`, off by default), battery alerts, Now Playing (no player ran), XF86 media keys (prlctl can't send them).
 - Snapshots/`vm/vm sync`: git deletes and rewrites files, which once left Hyprland showing "cannot open hyprland.lua"; sync and the agent's undo now reload Hyprland afterwards.
-- `hyprctl eval` / `hyprctl repl`, per the v0.57.2 source, not run.
+- `hyprctl repl`, per the v0.57.2 source, not run (`hyprctl eval` is in daily use).
 - Whether Quickshell installs via Nix in a *cloud* session (it does in local Docker on arm64).
-- Edit-to-visible on real Hyprland in the VM. Measured only in Docker (see `HANDOFF.md`).
 
 ## Related
 

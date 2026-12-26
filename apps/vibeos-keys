@@ -24,6 +24,8 @@ A macro's mouse comes the same way, so that keys and clicks keep their order:
 
     P <button> <x> <y>        a click at a spot on the screen (272 left, 273 right, 274 middle)
     D <x1> <y1> <x2> <y2>     the left button down at one spot, up at another
+    N <token>                 nothing pressed: the token is added to keys.done once all
+                              before it is out (a bodge waits for it before its next step)
 
 through a pointer of the same kind (wlr-virtual-pointer), if the compositor has one.
 One instance (flock); started by compositor/restart-shell.sh.
@@ -140,6 +142,13 @@ class Keyboard:
         if mods: self.s.sendall(msg(self.kb, 2, struct.pack("<IIII", 0, 0, 0, 0)))
         time.sleep(GAP)
 
+def done(d, tok):
+    p = os.path.join(d, "keys.done")
+    try: old = open(p).read().split()[-30:]
+    except OSError: old = []
+    with open(p + ".tmp", "w") as f: f.write("\n".join(old + [tok]) + "\n")
+    os.replace(p + ".tmp", p)
+
 def main():
     d = run_dir()
     lock = open(os.path.join(d, "keys.lock"), "w")
@@ -153,6 +162,7 @@ def main():
     f = open(path, "w+b", buffering=0)       # start empty: nothing queued from before is pressed
     os.chmod(path, 0o600)
     open(os.path.join(d, "keys.pid"), "w").write(str(os.getpid()))
+    open(os.path.join(d, "keys.caps"), "w").write(f"{os.getpid()} done\n")       # it answers `N` lines: plumb/pipe.py's press() checks this
     libc = ctypes.CDLL(None, use_errno=True)
     ino = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
     libc.inotify_add_watch(ino, path.encode(), 0x2)                                           # IN_MODIFY
@@ -173,6 +183,8 @@ def main():
                 if parts[:1] in (["P"], ["D"]) and len(parts) == (4 if parts[0] == "P" else 5) and all(p.isdigit() for p in parts[1:]):
                     (kb.click if parts[0] == "P" else kb.drag)(*map(int, parts[1:]))
                     continue
+                if len(parts) == 2 and parts[0] == "N" and parts[1].isalnum():
+                    done(d, parts[1]); continue          # what came before is out: plumb/pipe.py's press() waits for this
                 if len(parts) != 2: continue
                 raw = parts[1][1:] if parts[1].startswith("#") else ""
                 if not (parts[1] in KEYS or (raw.isdigit() and 0 < int(raw) < 249)): continue

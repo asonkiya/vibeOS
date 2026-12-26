@@ -40,6 +40,14 @@ def jk_on():
     try: s = json.load(open(os.path.expanduser("~/.config/vibeos/settings.json")))
     except (OSError, ValueError): return True
     return s.get("vim", True) and s.get("vimJk", True) and s.get("vimNative", True)
+def jk_here(d):
+    """Does compositor/vim.lua have this field's window (an app it handles, no shell panel over it, vim on)?
+    It keeps the answer in a file (vim-jk). A shell panel's own field (Spotlight, the HUD) and the
+    apps it leaves alone (terminals, browsers, VS Code) say no, and so does a missing file
+    (vim.lua not loaded: nothing would take the Normal mode)."""
+    try:
+        with open(os.path.join(d, "vim-jk")) as f: return f.read().strip() == "1"
+    except OSError: return False
 DEBUG = bool(os.environ.get("VIBEOS_IME_DEBUG"))
 def dbg(*a):
     if DEBUG: log(f"{time.time() % 100:6.3f}", *a)
@@ -171,7 +179,7 @@ class Daemon:
         before, self.seen = self.seen, (text, cur)
         if not (self.typing and ime.usable() and ime.anc == cur and before[0] is not None): self.jk = None; return
         typed = lambda ch: cur >= 1 and len(text) == len(before[0]) + 1 and text[:cur - 1] == before[0][:cur - 1] and text[cur - 1] == ch and text[cur:] == before[0][cur - 1:]
-        if self.jk and typed("k") and before == self.jk[:2] and time.time() - self.jk[2] < JK and jk_on():
+        if self.jk and typed("k") and before == self.jk[:2] and time.time() - self.jk[2] < JK and jk_on() and jk_here(self.dir):
             self.jk = None
             ime.replace(len("jk"), 0, "")
             self.settle(lambda: ime.text is not None and len(ime.text) == len(text) - 2, 0.3)

@@ -61,57 +61,168 @@ verbs and its `when` once
 the owner has kept it: what was kept is remembered by content in
 ~/.config/vibeos-private/kept-bodges.json, a file the agent can't write, so one
 the agent wrote or changed stays inert until the owner keeps it (the Bodges
-window, or `vibe bodge --keep NAME`).
+window, or `vibe bodge --keep NAME`). What runs by itself or from a key or verb
+runs as `vibe run --kept NAME`, which checks that again at that moment. When the
+agent changes a bodge that was there, the body before is kept beside it
+(`previous`, one level) and `vibe bodge --revert NAME` puts it back.
 
 Each run of a saved bodge leaves what every step gave in
 $XDG_RUNTIME_DIR/vibeos/bodge-runs/NAME.json (memory only; nothing a chat app
 said is put there, only its size).
 """
-import hashlib, json, os, re, shlex, shutil, subprocess, sys, time
+import hashlib, json, os, re, shlex, shutil, subprocess, sys, time, types, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plumb
 
 class Stop(Exception): pass
 class Skip(Exception): pass         # an `only` that didn't hold: not a failure
+class Refused(Stop):                # `run --kept`: no such bodge (code 3), or not kept as it is now (4)
+    def __init__(self, msg, code): super().__init__(msg); self.code = code
 
 def own_path():
     return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "vibeos", "bodges.json")
 
-def saved():
+def read_saved():
+    """The saved bodges, or None when the file can't be read as an object (missing, half
+    written, not JSON): a caller that remembers what was there keeps that instead."""
     try: d = json.load(open(own_path(), encoding="utf-8"))
-    except (OSError, ValueError): return {}
-    return {k: v for k, v in d.items() if isinstance(v, dict) and (isinstance(v.get("pipe"), str) or isinstance(v.get("nodes"), dict))}
+    except (OSError, ValueError): return None
+    if not isinstance(d, dict): return None
+    return {k: c for k, c in ((k, clean(v)) for k, v in d.items()) if c}
+
+KNOWN = ("title", "on", "key", "when", "pipe", "macro", "nodes", "wires", "previous")
+
+def clean(v, inner=False):
+    """One entry as the rest of this file may take it (the file is hand- and agent-edited):
+    words are words, numbers numbers; None for what is not a bodge at all."""
+    if not isinstance(v, dict) or not (isinstance(v.get("pipe"), str) or isinstance(v.get("nodes"), dict)): return None
+    b = {k: x if isinstance(x, str) else json.dumps(x) for k, x in v.items() if k in ("title", "on", "key", "when", "pipe") and x not in (None, "")}
+    if v.get("macro"): b["macro"] = True
+    if isinstance(v.get("nodes"), dict):
+        num = lambda x: x if isinstance(x, (int, float)) and not isinstance(x, bool) else 0
+        b["nodes"] = {str(i): {"stage": str(n.get("stage", "")), "x": num(n.get("x")), "y": num(n.get("y"))} for i, n in v["nodes"].items() if isinstance(n, dict)}
+        b["wires"] = [w for w in v.get("wires", []) if isinstance(w, list)] if isinstance(v.get("wires"), list) else []
+    if not inner and clean(v.get("previous"), True): b["previous"] = clean(v["previous"], True)
+    return b
+
+def saved(): return read_saved() or {}
+
+def run_dir(): return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "vibeos")
+
+def cmdline(pid):
+    try: return open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace")
+    except OSError: pass
+    try: return subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=2).stdout      # no /proc (the Mac)
+    except (OSError, subprocess.SubprocessError): return ""
+
+def agent_running():
+    """A vibe agent run is going (agent/vibe-agent's pid file, and that pid really is it, not a
+    reused one): what happens now may be its doing."""
+    try: pid = int(open(os.path.join(run_dir(), "agent.pid")).read())
+    except (OSError, ValueError): return False
+    return pid > 1 and bool(re.search(r"vibe-agent|claude", cmdline(pid)))
+
+def owners_only(p):
+    """A file a step writes or reads, under the agent: never the owner's approvals and keys
+    (vibeos-private) nor the desktop's own runtime files (agent.pid, events, keys...), which
+    the kept checks and the agent's marks rest on. Through links and `..` too."""
+    if not os.environ.get("VIBEOS_AGENT"): return p
+    r = os.path.realpath(p)
+    for d in (os.path.dirname(kept_path()), run_dir(), os.path.expanduser("~/.config/hypr")):      # hypr: Lua the compositor runs
+        d = os.path.realpath(d)
+        if r == d or r.startswith(d + os.sep): raise Stop(f"that file is the owner's: a bodge the agent runs can't touch {p}")
+    return p
 
 # --- kept: what the owner has agreed may run from a key or as a verb ---------
 def kept_path():
     return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "vibeos-private", "kept-bodges.json")
 
-def digest(b):
-    """What a bodge does, without how it is drawn or titled."""
+def _digest(b, v):
     g = graph(b)
     what = {"nodes": {i: n["stage"] for i, n in g["nodes"].items()}, "wires": g["wires"], "on": b.get("on", ""), "key": b.get("key", "")}
     if b.get("when"): what["when"] = b["when"]
+    if v == 2: what["order"] = order(g)[0]        # where steps are drawn picks which side effect comes first
     return hashlib.sha256(json.dumps(what, sort_keys=True).encode()).hexdigest()[:24]
 
+def digest(b):
+    """What a bodge does, without how it is drawn or titled; "" for one that doesn't hold together.
+    "2.": the order counts (before, kept entries had no prefix: tidy() moves them over once)."""
+    try: return "2." + _digest(b, 2)
+    except Exception: return ""
+
+def matches(k, b):
+    d = digest(b)
+    return bool(d) and k == d
+
 def kept_list():
-    try: return json.load(open(kept_path(), encoding="utf-8"))
+    try: k = json.load(open(kept_path(), encoding="utf-8"))
     except (OSError, ValueError): return {}
+    return k if isinstance(k, dict) else {}
 
-def is_kept(name, b): return kept_list().get(name) == digest(b)
+def is_kept(name, b): return matches(kept_list().get(name), b)
 
-def keep(name):
-    if os.environ.get("VIBEOS_AGENT"): raise Stop("keeping a bodge is the owner's to do")
-    d = saved()
-    if name not in d: raise Stop(f"no bodge named {name}")
-    k = kept_list(); k[name] = digest(d[name])
+def write_kept(k):
     os.makedirs(os.path.dirname(kept_path()), exist_ok=True)
-    json.dump(k, open(kept_path(), "w", encoding="utf-8"), indent=2)
+    tmp = kept_path() + ".tmp"
+    json.dump(k, open(tmp, "w", encoding="utf-8"), indent=2)
+    os.replace(tmp, kept_path())
+
+def tidy(d, prune=True):
+    """The owner's side only (`vibe triggers` at start, saves, keeps, removes): a kept entry of
+    the old kind is looked at once, rewritten if it still matches what is saved and dropped if
+    not; (prune) approvals of names that are gone are dropped. `d` must be what is really
+    saved, never a failed read."""
+    if os.environ.get("VIBEOS_AGENT") or d is None: return
+    k, new = kept_list(), {}
+    for n, v in k.items():
+        if not isinstance(v, str) or (prune and n not in d): continue
+        if not v.startswith("2."):
+            if n not in d: continue
+            try: v1 = _digest(d[n], 1)
+            except Exception: continue
+            if v != v1: continue
+            v = digest(d[n])
+        new[n] = v
+    if new != k: write_kept(new)
+
+def keep(name, want=None):
+    """The owner's yes. `want`: the digest of what they were shown; refused if it changed since."""
+    if os.environ.get("VIBEOS_AGENT"): raise Stop("keeping a bodge is the owner's to do")
+    d = read_saved()
+    if not d or name not in d: raise Stop(f"no bodge named {name}")
+    tidy(d, prune=False)
+    dg = digest(d[name])
+    if not dg: raise Stop(f"{name} doesn't hold together: mend it before keeping it")
+    if want and want != dg: raise Stop(f"{name} changed since it was shown: look at it again before keeping it")
+    if d[name].get("when"):
+        import triggers
+        triggers.parse(d[name]["when"])
+    if d[name].pop("previous", None) is not None: write(d)     # kept as it is now: no going back
+    k = kept_list(); k[name] = dg
+    write_kept(k); tidy(d)
     write_keys(d)
 
-def live():
+def live(d=None):
     """The saved bodges the owner has kept: only these get keys and show as verbs."""
     k = kept_list()
-    return {n: b for n, b in saved().items() if k.get(n) == digest(b)}
+    return {n: b for n, b in (saved() if d is None else d).items() if matches(k.get(n), b)}
+
+# Chat apps, by what the bus says, or else by their window or site: a bus that is down or a
+# mod not loaded must not let Return or a click (on Send) through.
+CHAT_APP = re.compile(r"discord|vesktop|webcord|whatsapp|slack|telegram|signal|messenger|element", re.I)
+CHAT_HOSTS = ("discord.com", "slack.com", "whatsapp.com", "telegram.org", "signal.org", "messenger.com", "element.io")
+CHAT_TITLE = re.compile(r"\b(Discord|WhatsApp|Slack|Telegram|Signal|Messenger)\b")
+BROWSERS = re.compile(r"^(google-chrome|chromium|chrome-|brave|firefox|librewolf|zen)", re.I)
+
+def chat_host(ref):
+    h = (ref or "").split(":", 1)[-1].lower()
+    return any(h == c or h.endswith("." + c) for c in CHAT_HOSTS)
+
+def chatty(f):
+    """{kind, surface, app, title} of a window: is it a chat app?"""
+    f = f or {}
+    return f.get("kind") == "chat" or bool(CHAT_APP.search(f.get("app") or "")) or (str(f.get("surface") or "").startswith("web:") and chat_host(f["surface"])) \
+        or (bool(BROWSERS.match(f.get("app") or "")) and bool(CHAT_TITLE.search(f.get("title") or "")))
 
 # --- stages -------------------------------------------------------------------
 WORDS = "selection|clipboard|text|read|do|eval|sh:|llm|copy|paste|save|append|open|ask|notify|focus|keys|wait|click|drag|only"
@@ -261,20 +372,20 @@ def stage(s, data, bus, named=None):
     if head == "text":
         t = rest[1:-1] if len(rest) > 1 and rest[0] == rest[-1] and rest[0] in "'\"" else rest
         return fill(t.replace("\\n", "\n"), data, named)
-    if head == "read": return open(path(fill(rest, data, named, True)), encoding="utf-8", errors="replace").read()
+    if head == "read": return open(owners_only(path(fill(rest, data, named, True))), encoding="utf-8", errors="replace").read()
     if head == "only":
         neg = rest.startswith("not ")
         if holds(rest[4:] if neg else rest, data, bus) == neg: raise Skip()
         return data
     if head in ("save", "append"):
         if not rest: raise Stop(head + " needs a path")
-        p = path(fill(rest, data, named, True)); os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+        p = owners_only(path(fill(rest, data, named, True))); os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
         with open(p, "a" if head == "append" else "w", encoding="utf-8") as f: f.write(data + ("\n" if head == "append" and not data.endswith("\n") else ""))
         return data
     if head == "copy":
-        subprocess.run(["wl-copy"], input=data.encode(), check=True); return data
+        mark_copy(data); subprocess.run(["wl-copy"], input=data.encode(), check=True); return data
     if head == "paste":
-        subprocess.run(["wl-copy"], input=data.encode(), check=True)
+        mark_copy(data); subprocess.run(["wl-copy"], input=data.encode(), check=True)
         cls = (json.loads(subprocess.run(["hyprctl", "-j", "activewindow"], capture_output=True, text=True).stdout or "{}") or {}).get("class", "")
         term = re.search(r"foot|kitty|alacritty|ghostty|wezterm|terminal", cls, re.I)
         time.sleep(0.15)
@@ -336,7 +447,7 @@ def stage(s, data, bus, named=None):
     if head == "keys":
         if os.environ.get("VIBEOS_AGENT"): raise Stop("keys stages are the owner's to run, not the agent's")
         lines = key_lines(rest)
-        if any(l.split("#")[1] in ("28", "96") for l in lines) and bus.front().get("kind") == "chat":
+        if any(l.split("#")[1] in ("28", "96") for l in lines) and chatty(bus.front()):
             raise Stop("Return isn't pressed for you in a chat app: sending is yours")
         press(lines); return data
     if head in ("click", "drag"):
@@ -388,13 +499,51 @@ def show_keys(chords):
     return "  ".join(out)
 
 def press(lines):
-    # The compositor holds them until the real modifiers are up (a bodge run from
-    # a chord starts with them down, and they would be added to every key).
-    r = subprocess.run(["hyprctl", "eval", 'return VibeMacro.play("%s")' % ";".join(lines)], capture_output=True, text=True)
+    """Press them and return once they are out, so the next step (a focus, a paste) can't
+    overtake them. The compositor holds them until the real modifiers are up (a bodge run
+    from a chord starts with them down, and they would be added to every key); a last
+    `N TOKEN` line is apps/vibeos-keys's to answer, in keys.done, when it gets there."""
+    restart = "restart the shell (compositor/restart-shell.sh)"
+    try: pid = int(open(os.path.join(run_dir(), "keys.pid")).read())
+    except (OSError, ValueError): raise Stop("the keyboard that presses them (apps/vibeos-keys) isn't running: " + restart)
+    try: caps = open(os.path.join(run_dir(), "keys.caps")).read().split()
+    except OSError: caps = []
+    if caps[:1] != [str(pid)] or "done" not in caps or "vibeos-keys" not in cmdline(pid):
+        raise Stop("apps/vibeos-keys is not running, or is an older one that can't say when keys are out: " + restart)
+    tok = uuid.uuid4().hex[:12]
+    lines = list(lines) + ["N " + tok]
+    try: r = subprocess.run(["hyprctl", "eval", 'return VibeMacro.play("%s")' % ";".join(lines)], capture_output=True, text=True, timeout=5)
+    except subprocess.TimeoutExpired: r = types.SimpleNamespace(returncode=1, stdout="")
     if r.returncode != 0 or "rror" in r.stdout or "nil" in r.stdout:
         time.sleep(0.4)
-        with open(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "vibeos", "keys"), "a") as f: f.write("\n".join(lines) + "\n")
-    time.sleep(0.03 + sum(0.6 if l[0] == "D" else 0.2 if l[0] == "P" else 0.012 for l in lines))
+        with open(os.path.join(run_dir(), "keys"), "a") as f: f.write("\n".join(lines) + "\n")
+    end = time.time() + 10 + 3 * sum(0.6 if l[0] == "D" else 0.2 if l[0] == "P" else 0.012 for l in lines)
+    while time.time() < end:
+        try:
+            if tok in open(os.path.join(run_dir(), "keys.done")).read().split(): return
+        except OSError: pass
+        time.sleep(0.02)
+    try: subprocess.run(["hyprctl", "eval", "return VibeMacro.drop()"], capture_output=True, text=True, timeout=5)
+    except subprocess.TimeoutExpired: pass
+    raise Stop("apps/vibeos-keys didn't confirm the keys went out (it waits while a real modifier is held down): "
+               f"nothing after them was run; if no key was held, {restart}")
+
+def copy_mark(t): return hashlib.sha256(t.rstrip("\n").encode()).hexdigest()[:16]
+
+def mark_copy(data):
+    """A bodge that `vibe triggers` started copies something: that copy starts no other bodge."""
+    if not os.environ.get("VIBEOS_TRIGGERED"): return
+    p, now = os.path.join(run_dir(), "bodge-copies"), time.time()
+    try:
+        old = [l for l in (open(p).read().splitlines() if os.path.exists(p) else []) if now - float(l.split()[0]) < 10]
+        with open(p, "w") as f: f.write("\n".join(old + [f"{now:.1f} {copy_mark(data)}"]) + "\n")
+    except (OSError, ValueError, IndexError): pass
+
+def copied_by_bodge(text, within=10):
+    """A bodge started by `vibe triggers` copied this in the last few seconds."""
+    try: marks = [l.split() for l in open(os.path.join(run_dir(), "bodge-copies")).read().splitlines()]
+    except OSError: return False
+    return any(len(m) == 2 and m[1] == copy_mark(text) and time.time() - float(m[0]) < within for m in marks if re.fullmatch(r"[\d.]+", m[0] if m else ""))
 
 def from_recording(text):
     """What compositor/macro.lua wrote down (`k MODS CODE`, `f CLASS`, `c X Y [right] [screen]`,
@@ -418,11 +567,18 @@ def from_recording(text):
     return stages
 
 # --- running ------------------------------------------------------------------
-def run(pipe, data="", bus=None):
-    """Run a pipe (or a saved bodge's name). Returns its last output."""
-    name = pipe if pipe in saved() else None
-    g = graph(saved()[name] if name else {"pipe": pipe})
-    seq, into = order(g)
+def run(pipe, data="", bus=None, kept=False):
+    """Run a pipe (or a saved bodge's name). Returns its last output. `kept`: only a saved
+    bodge the owner has kept, as it is saved now (what keys, verbs and triggers run)."""
+    d = saved()
+    name = pipe if pipe in d else None
+    if kept and not name: raise Refused(f"no bodge named {pipe}", 3)
+    if kept and not is_kept(name, d[name]): raise Refused(f"{name} isn't kept as it is now: open Bodges (Super+B) to look and keep it", 4)
+    try:
+        g = graph(d[name] if name else {"pipe": pipe})
+        seq, into = order(g)
+    except Stop: raise
+    except Exception as e: raise Stop(f"{name or 'it'} doesn't hold together: {e}")
     outs, quiet, gone, steps, err, t0 = {}, set(), set(), [], None, time.time()
     for i in seq:
         s = g["nodes"][i]["stage"]
@@ -432,6 +588,9 @@ def run(pipe, data="", bus=None):
         src = [outs[w[0]] for w in wired if len(w) == 2 and w[0] in outs]
         named = {w[2]: outs.get(w[0], "") for w in wired if len(w) > 2}
         given = (data or "") if not wired else "" if not src else src[0] if len(src) == 1 else "\n".join(x.rstrip("\n") for x in src)
+        # What a chat app said is never written down, nor anything made from it, errors included.
+        w = s.split()
+        if any(a in quiet for a in into[i]) or (w[0] in ("do", "eval") and len(w) > 1 and (chat_host(w[1]) or (bus and bus.kind(w[1]) == "chat"))): quiet.add(i)
         t = time.time()
         try:
             check(s); outs[i] = stage(s, given, bus, named)
@@ -439,12 +598,10 @@ def run(pipe, data="", bus=None):
             gone.add(i); steps.append({"id": i, "state": "unmet", "ms": round((time.time() - t) * 1000)}); continue
         except Stop as e: err = str(e)
         except Exception as e: err = f"{head_of(s)}: {e}"
+        if err and i in quiet: err = f"{head_of(s)} failed (on what a chat app gave, so what it said isn't shown)"
         step = {"id": i, "state": "failed" if err else "ok", "ms": round((time.time() - t) * 1000)}
         if err: step["error"] = err
         else:
-            # What a chat app said is never written down, nor anything made from it.
-            w = s.split()
-            if any(a in quiet for a in into[i]) or (w[0] in ("do", "eval") and len(w) > 1 and bus and bus.kind(w[1]) == "chat"): quiet.add(i)
             step["size"] = size(outs[i])
             if i not in quiet: step["out"] = outs[i].strip()[:240]
         steps.append(step)
@@ -460,13 +617,25 @@ def last_run(name):
     except (OSError, ValueError): return None
 
 def write(d):
+    """`d` (cleaned bodges) to the file, keeping what is there that this code doesn't take for a
+    bodge, the keys it doesn't know, and an entry as written by hand when it is unchanged here:
+    the file is the owner's, and nothing they wrote goes quietly."""
     os.makedirs(os.path.dirname(own_path()), exist_ok=True)
+    try: raw = json.load(open(own_path(), encoding="utf-8"))
+    except (OSError, ValueError): raw = {}
+    raw, out = raw if isinstance(raw, dict) else {}, {}
+    for k, v in raw.items():
+        if k in d: out[k] = v if clean(v) == d[k] else dict({x: y for x, y in (v.items() if isinstance(v, dict) else ()) if x not in KNOWN}, **d[k])
+        elif clean(v) is None: out[k] = v
+    for k, v in d.items(): out.setdefault(k, v)
     tmp = own_path() + ".tmp"
-    json.dump(d, open(tmp, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    json.dump(out, open(tmp, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     os.replace(tmp, own_path())
 
 def save(name, body):
-    """Save a bodge: {pipe | nodes+wires, title, on, key, macro}. The owner's saves are kept; the agent's wait."""
+    """Save a bodge: {pipe | nodes+wires, title, on, key, macro}. The agent's saves wait to be
+    kept; the owner's are kept when it is new or was kept already (an edit of one the agent
+    made is not a yes to the rest of it)."""
     g = graph(body)
     for n in g["nodes"].values(): check(n["stage"])
     order(g)
@@ -477,11 +646,30 @@ def save(name, body):
     line = as_pipe(g)
     if line and "nodes" not in body: b["pipe"] = line
     else: b.update(g)
-    d = saved(); d[name] = b; write(d)
-    if os.environ.get("VIBEOS_AGENT"):
+    d = read_saved()
+    if d is None and os.path.exists(own_path()): raise Stop(f"{own_path()} can't be read as bodges: mend it first (nothing was saved)")
+    d, agent = d or {}, bool(os.environ.get("VIBEOS_AGENT"))
+    if not agent: tidy(d, prune=False)
+    old = d.get(name)
+    was = old is not None and is_kept(name, old)
+    # What to go back to is the owner's version: the kept one the agent first changed, carried
+    # through later changes. An agent's own draft, never kept, has none (it is thrown away whole).
+    if agent and was: b["previous"] = {k: v for k, v in old.items() if k != "previous"}
+    elif old is not None and isinstance(old.get("previous"), dict) and not was: b["previous"] = old["previous"]
+    d[name] = b; write(d)
+    if agent:
         told(name, b)
         write_keys(d)
-    else: keep(name)
+    elif old is None or was: keep(name)
+    else: tidy(d); write_keys(d)
+
+def revert(name):
+    """Put back what was there before the agent changed it (kept again if that is what was kept)."""
+    d = read_saved()
+    b = (d or {}).get(name)
+    if not b or not isinstance(b.get("previous"), dict): raise Stop(f"{name} has nothing to go back to")
+    d[name] = b["previous"]; write(d); tidy(d)
+    write_keys(d)
 
 def told(name, b):
     """The agent saved one: a card in the HUD's thread (shell/vibe/Thread.qml), where the
@@ -495,37 +683,52 @@ def told(name, b):
     subprocess.run(["notify-send", "vibe made a bodge", f"{b.get('title') or name}: open Bodges (Super+B) to look and keep it"], capture_output=True)
 
 def remove(name):
-    d = saved()
-    if d.pop(name, None) is None: return False
-    write(d); write_keys(d)
+    d = read_saved()
+    if d is None or d.pop(name, None) is None: return False
+    write(d)
+    # The approval goes with it (whoever removes it: taking one away is always safe).
+    try:
+        k = kept_list()
+        if k.pop(name, None) is not None: write_kept(k)
+        tidy(d)
+    except OSError: pass
+    write_keys(d)
     return True
 
 def listing():
     """Everything the Bodges window draws, in one piece."""
     k = kept_list()
     out = []
-    for n, b in sorted(saved().items(), key=lambda kv: (bool(kv[1].get("macro")), (kv[1].get("title") or kv[0]).lower())):
+    for n, b in sorted(saved().items(), key=lambda kv: (bool(kv[1].get("macro")), str(kv[1].get("title") or kv[0]).lower())):
         try:
-            g = graph(b)
+            g = graph(b); order(g)
             for node in g["nodes"].values(): node.update(describe(node["stage"]))
             out.append({"name": n, "title": b.get("title") or n, "on": b.get("on", ""), "key": b.get("key", ""), "when": b.get("when", ""), "macro": bool(b.get("macro")),
-                        "kept": k.get(n) == digest(b), "pipe": as_pipe(g), "graph": g, "last": last_run(n)})
-        except Stop as e:
+                        "kept": matches(k.get(n), b), "digest": digest(b), "previous": isinstance(b.get("previous"), dict),
+                        "pipe": as_pipe(g), "graph": g, "last": last_run(n)})
+        except Exception as e:
             out.append({"name": n, "title": b.get("title") or n, "broken": str(e), "graph": {"nodes": {}, "wires": []}})
     return out
 
+def keys_path():
+    # Beside kept-bodges.json, where the agent can't write: a file of Lua the compositor runs.
+    return os.path.join(os.path.dirname(kept_path()), "bodge-keys.lua")
+
 def write_keys(d):
-    """The chords, as a file compositor/hyprland.lua loads (it has no JSON reader)."""
+    """The chords, as a file compositor/hyprland.lua loads (it has no JSON reader). Each runs
+    `vibe run --kept`, which checks again that what is saved now is what was kept."""
     vibe = os.path.join(plumb.REPO, "bin", "vibe")
     lines = ["-- Written by `vibe bodge` from bodges.json: don't edit."]
-    k = kept_list()
-    for name, b in sorted(d.items()):
-        if k.get(name) != digest(b): continue        # not the owner's yet: no key
-        if re.fullmatch(r"[A-Za-z0-9 +_]+", b.get("key", "")) and re.fullmatch(r"[\w.-]+", name):
-            lines.append(f'hl.bind("{b["key"]}", hl.dsp.exec_cmd("{vibe} run {name}"))')
-    f, text = os.path.join(os.path.dirname(own_path()), "bodge-keys.lua"), "\n".join(lines) + "\n"
-    try: same = open(f).read() == text
-    except OSError: same = False
-    if same: return
-    open(f, "w").write(text)
-    subprocess.run(["hyprctl", "reload"], capture_output=True)
+    for name, b in sorted(live(d).items()):          # not the owner's yet: no key
+        if isinstance(b.get("key"), str) and re.fullmatch(r"[A-Za-z0-9 +_]+", b["key"]) and re.fullmatch(r"[\w.-]+", name):
+            lines.append(f'hl.bind("{b["key"]}", hl.dsp.exec_cmd("{vibe} run --kept {name}"))')
+    f, text = keys_path(), "\n".join(lines) + "\n"
+    old = os.path.join(os.path.dirname(own_path()), "bodge-keys.lua")      # where it was written before
+    try:
+        if os.path.exists(old): os.remove(old)
+        same = os.path.exists(f) and open(f).read() == text
+        if not same:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            open(f + ".tmp", "w").write(text); os.replace(f + ".tmp", f)
+    except OSError: return
+    if not same: subprocess.run(["hyprctl", "reload"], capture_output=True)

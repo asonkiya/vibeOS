@@ -252,9 +252,9 @@ ListView {
             spacing: 6
             HudButton { visible: !!row.b && !row.b.kept && !row.b.broken; label: "Keep"; on: true; onClicked: BodgeState.keepIt(e.name) }
             HudButton { visible: !!row.b && !row.b.broken; label: BodgeState.busy ? "Running" : "Run"; enabled: !BodgeState.busy
-                        onClicked: { if (BodgeState.hands(e.name)) AgentState.open = false; BodgeState.run(e.name); } }
+                        onClicked: { if (BodgeState.hands(e.name)) AgentState.open = false; BodgeState.run(e.name, false); } }
             HudButton { label: "Open the graph"; onClicked: { BodgeState.show(e.name); AgentState.open = false; } }
-            HudButton { label: "Throw away"; onClicked: BodgeState.remove(e.name) }
+            HudButton { visible: !!row.b && (!row.b.kept || !!row.b.previous); label: row.b && row.b.previous ? "Undo the change" : "Throw away"; onClicked: row.b && row.b.previous ? BodgeState.revert(e.name) : BodgeState.remove(e.name) }
           }
         }
       }

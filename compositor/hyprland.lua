@@ -392,8 +392,8 @@ end
 hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true })
 hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
--- Keys for saved bodges (`vibe bodge NAME ... key=...` writes this file).
-pcall(dofile, (os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/vibeos/bodge-keys.lua")
+-- Keys for kept bodges (`vibe bodge` writes this file, beside kept-bodges.json where the agent can't write).
+pcall(dofile, (os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/vibeos-private/bodge-keys.lua")
 
 -- Bodges (shell/bodge/): the window, and recording a macro (compositor/macro.lua,
 -- which also presses a bodge's `keys` steps).

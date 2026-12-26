@@ -92,6 +92,6 @@ Singleton {
   readonly property var bodges: [{ title: "Bodges", subtitle: "steps wired together, and recorded macros", tag: "vibe", glyph: "\uf0d0", run: () => BodgeState.open = true }]
     .concat(BodgeState.list.filter(b => b.kept && !b.broken).map(b => ({
       title: b.title, subtitle: (b.macro ? "macro" : "bodge") + (b.pipe ? "  ·  " + b.pipe.slice(0, 70) : ""), tag: "run", glyph: "\uf0d0", boost: -1,
-      run: () => BodgeState.run(b.name) })))
+      run: () => BodgeState.run(b.name, true) })))
   readonly property var all: [...page, ...commands, ...workspaces, ...surfaces, ...later, ...bodges, ...apps]
 }
