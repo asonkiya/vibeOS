@@ -223,7 +223,7 @@ def keep(name, want=None, clash_ok=False):
         others = set(live(d)) - {name}
         _, fs = keys.check_key(d[name]["key"], name, d, keys.desk_table(d=d), kept=others)
         bad = [x for x in fs if x.get("refuse") and x["code"] in ("key-desktop", "key-verb", "key-bodge")]
-        if bad: raise Stop(f"{name} isn't kept: {bad[0]['say'].split('. Pick another')[0].split(': pick another')[0]}. Change its key first (`vibe key --free` lists free ones)")
+        if bad: raise Stop(f"{name} isn't kept: {bad[0]['say'].split('. Pick another')[0].split(': pick another')[0]}. Change its key first")
     if d[name].pop("previous", None) is not None: write(d)     # kept as it is now: no going back
     k = kept_list(); k[name] = dg
     write_kept(k); tidy(d)
@@ -959,6 +959,10 @@ def remove(name):
         tidy(d)
     except OSError: pass
     write_keys(d)
+    if good_name(name):
+        for ext in (".json", ".lock"):
+            try: os.remove(runs_path(name)[:-5] + ext)
+            except OSError: pass
     return True
 
 def listing(surface=None):

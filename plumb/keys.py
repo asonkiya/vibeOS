@@ -223,8 +223,8 @@ def check_key(key, name, saved, table, kept=None):
     if not set(mods) & {"SUPER", "CTRL", "ALT"} and not re.fullmatch(r"F\d+", c.split(" + ")[-1]):
         out.append(refusal(f("key-bare", f"`{c}` alone would take {said(c)} from every app: add SUPER (SUPER + {c})")))
     for u in table.get(c, []):
-        if u["from"] == "desktop": out.append(refusal(f("key-desktop", f"{c} is the desktop's own: {u['what']} ({u['where']}). Pick another: `vibe key --free` lists free ones", **{"with": [u]})))
-        elif u["from"] == "verb": out.append(refusal(f("key-verb", f"{c} is the shared verb {u['what']} ({u['where']}). Pick another: `vibe key --free` lists free ones", **{"with": [u]})))
+        if u["from"] == "desktop": out.append(refusal(f("key-desktop", f"{c} {own(u)} ({u['where']}). Pick another key", **{"with": [u]})))
+        elif u["from"] == "verb": out.append(refusal(f("key-verb", f"{c} is the shared verb {u['what']} ({u['where']}). Pick another key", **{"with": [u]})))
         elif u["from"] == "vim" and not any(x["code"] == "key-bare" for x in out):
             out.append(f("key-vim", f"in Normal mode in a native app, {c} is the vim layer's ({u['what']}): there it does that instead", "note", **{"with": [u]}))
     for n, b in sorted(saved.items()):
@@ -282,7 +282,7 @@ def describe(text, resolve=True):
                          "say": f"{s} is free: no shortcut, bodge or shared verb uses it." if "SUPER" in c else
                                 f"No desktop shortcut, bodge or shared verb uses {s}, but apps may: chords without Super are theirs."}
     def one(u):
-        if u["from"] == "desktop": return f"{s} is the desktop's own: {u['what']} ({u['where']})"
+        if u["from"] == "desktop": return f"{s} {own(u)} ({u['where']})"
         if u["from"] == "verb":
             n = u.get("now")
             return f"{s} is the shared verb {u['what']} ({u['where']})" + (f": here it {'presses ' + n['what'] if n['how'] == 'keys' else 'does ' + n['what'] if n['how'] == 'action' else 'runs a bodge' if n['how'] == 'pipe' else 'does nothing'}" if n else "")
@@ -295,9 +295,13 @@ def describe(text, resolve=True):
 def candidates():
     return [f"SUPER + F{n}" for n in range(1, 13)] + [f"SUPER + SHIFT + F{n}" for n in range(1, 13)] + [f"SUPER + {x}" for x in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
 
+def own(u):
+    """'is ...' for a desktop bind, without saying desktop twice."""
+    return "is a desktop shortcut" if u["what"] == "a desktop shortcut" else f"is the desktop's own: {u['what']}"
+
 def free(n=20):
     d = pipe.saved()
-    taken = set(desk_table(d=d)) | set(bodge_uses(d))
+    taken = set(desk_table(d=d)) | set(bodge_uses(d)) | {c for c, _ in live_cached() or []}     # every live bind, listed anywhere or not
     return [c for c in candidates() if c not in taken][:n]
 
 def every():

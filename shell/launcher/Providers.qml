@@ -124,7 +124,7 @@ Singleton {
     const bare = u => u.from === "desktop" && /^a desktop shortcut$/i.test(u.what || "");
     return a.uses.slice(0, 3).map(u => bare(u) ? row(a.said + " is a desktop shortcut", "the desktop's own, in compositor/hyprland.lua; the shortcut sheet doesn't list it", sheet)
       : u.from === "bodge"
-      ? row(cap(u.title || u.name || u.what), a.said + "  ·  the bodge " + u.name + (u.kept ? "" : ", not kept, so the key does nothing yet") + (u.last ? "  ·  last " + u.last : ""), () => BodgeState.show(u.name))
+      ? row(u.title || u.name || u.what, a.said + "  ·  the bodge " + u.name + (u.kept ? "" : ", not kept, so the key does nothing yet") + (u.last ? "  ·  last " + u.last : ""), () => BodgeState.show(u.name))
       : row(cap(u.what) || a.said, a.said + "  ·  " + (u.from === "verb" ? "a shared verb" + (u.now && u.now.what ? ", here " + u.now.what : "")
                                        : u.from === "vim" ? "the vim layer, in Normal mode" + (u.active ? " (on now)" : "") : "the desktop's own"), sheet));
   }

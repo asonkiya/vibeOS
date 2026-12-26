@@ -247,7 +247,15 @@ ListView {
                   + (!row.b.last ? "" : row.b.last.dry ? BodgeState.dryText(row.b.last)   // a dry run is not proof it works
                      : !row.b.last.ok ? " Its last run stopped: " + row.b.last.error + "."
                      : row.b.last.steps.every(s => s.state !== "ok") ? " Its last run didn't apply to what was in front." : " Its last run went through.")
-                  + ((n => n ? " The check on save found " + (n === 1 ? "a problem" : n + " problems") + ": open the graph to see." : "")((row.b.findings || []).filter(f => f.level === "problem").length))
+          }
+          Row {
+            id: probs
+            readonly property int n: row.b ? (row.b.findings || []).filter(f => f.level === "problem").length : 0
+            visible: n > 0 && !!row.b && !row.b.broken
+            spacing: 7
+            Rectangle { y: 5; width: 6; height: 6; radius: 3; color: Theme.urgent }
+            Text { width: row.width - 13; wrapMode: Text.Wrap; color: Theme.subtext; font { family: Theme.uiFont; pixelSize: Theme.fontSize - 1 }
+                   text: "The check on save found " + (probs.n === 1 ? "a problem" : probs.n + " problems") + ": open the graph to see." }
           }
           Row {
             visible: !!row.b

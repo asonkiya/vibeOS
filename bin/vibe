@@ -430,7 +430,7 @@ def dry_table(name, r, js):
     if js: out(r); return
     print(("dry run of " + name if name in pipe.saved() and pipe.good_name(name) else "dry run") + ": nothing was done" + (f"; stopped at {r.get('failed_title')}: {r.get('error')}" if r.get("error") else ""))
     for st in r.get("steps", []):
-        what = st.get("error") if st.get("state") == "failed" else st.get("would") or st.get("out", "(not written down)" if st.get("state") == "ok" else "")
+        what = st.get("error") if st.get("state") == "failed" else st.get("would") or st.get("out", "(not shown to vibe)" if st.get("state") == "ok" else "")
         state = {"ok": "ran"}.get(st.get("state"), st.get("state", ""))
         print(f"  {flat(st.get('title') or st.get('id'), 14):<14} {state:<8} {st.get('size', ''):<10} {flat(what, 120)}" + (f"  ({st['note']})" if st.get("note") else ""))
 
@@ -471,7 +471,7 @@ def bodge_log(rest):
         print(f"{when_words(r.get('at', 0))}  {r.get('ms', 0) / 1000:.1f} s  {r.get('by') or r.get('from', '')}  input: {r.get('input', '?')}  (run {r.get('id')})")
         print("  " + run_words(r) + ("  (told)" if r.get("told") else ""))
         for st in r.get("steps", []):
-            what = st.get("error") if st.get("state") == "failed" else st.get("would") or st.get("out", "(not written down)" if st.get("state") == "ok" else "")
+            what = st.get("error") if st.get("state") == "failed" else st.get("would") or st.get("out", "(not shown to vibe)" if st.get("state") == "ok" else "")
             print(f"  {flat(st.get('title') or st.get('id'), 20):<20} {st.get('state', ''):<8} {st.get('size', ''):<12} {'%.1f s' % (st['ms'] / 1000) if 'ms' in st else '':>7}  {flat(what, 120)}")
         if r.get("more"): print(f"  ... and {r['more']} more steps")
         return 0
@@ -520,7 +520,10 @@ def bodge_cmd(rest):
             # On stdout: the window's saver reads stderr as a failure, and these are not one.
             for x in pipe.save(rest[0], body) or []: print(doctor.line(x))
             return 0
-    except (pipe.Stop, ValueError) as e: print(f"vibe bodge: {e}", file=sys.stderr); return 1
+    except (pipe.Stop, ValueError) as e:
+        print(f"vibe bodge: {e}", file=sys.stderr)
+        if sys.stderr.isatty() and ("Pick another" in str(e) or "Change its key" in str(e)): print("(`vibe key --free` lists free keys)", file=sys.stderr)   # a terminal only: the window shows the last line
+        return 1
     k, ctx = pipe.kept_list(), doctor.context()
     for n, b in sorted(pipe.saved().items()):
         np = sum(x["level"] == "problem" for x in doctor.check(n, b, ctx))

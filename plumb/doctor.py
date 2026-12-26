@@ -74,7 +74,7 @@ def _check(name, b, ctx):
         used = refs(s, names)
         for x in sorted(used - names):
             if head == "sh:": f(i, "note", "sh-name", f"`${x}` isn't the name of a wire into {qt(i)} (nor set in the command): it will be empty")
-            else: f(i, "problem", "no-wire-named", f"`{{{x}}}` isn't the name of a wire into {qt(i)}: it would be written as {{{x}}}"
+            else: f(i, "problem", "no-wire-named", f"`{{{x}}}` isn't the name of a wire into {qt(i)}: nothing is wired in under that name, so the words {{{x}}} would appear as they are"
                     if head not in ("eval",) else f"`inputs.{x}` isn't the name of a wire into {qt(i)}: it will be undefined")
         plain = any(len(w) == 2 for w in g["wires"] if w[1] == i)
         for x in sorted(names - used):
@@ -127,7 +127,7 @@ def _check(name, b, ctx):
                 except pipe.Stop: f(i, "problem", "owners-file", f"{rest} is the owner's or the desktop's own: a bodge vibe runs can't touch it")
         if blind_front and head in ("keys", "click", "drag", "paste"):
             if not any(pipe.head_of(st[a]) == "focus" or re.match(r"only on ", st[a]) for a in up(i)):
-                f(i, "problem", "needs-focus", f"it runs by itself, and {qt(i)} goes to whatever window is in front then: put a Go to step (or an Only if on ...) before it")
+                f(i, "problem", "needs-focus", f"it runs by itself, and {qt(i)} goes to whatever window is in front then: put a Go to step (or an Only if step that checks which app is in front) before it")
         if head in ("save", "append") and rest:
             p = pipe.path(NAME.sub(r"\1", rest))
             home = os.path.realpath(os.path.expanduser("~"))

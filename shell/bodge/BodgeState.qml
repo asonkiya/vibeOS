@@ -35,8 +35,7 @@ Singleton {
   property bool busyDry: false              // and it is a dry run
   property var undo: []                     // earlier bodies of this bodge, as JSON
   property string error: ""
-
-  onOpenChanged: { mode = ""; if (open) { refresh(); now = Date.now(); runsFile.reload(); trigFile.reload(); } }
+  onOpenChanged: { mode = ""; if (open) { error = ""; runErr = false; refresh(); now = Date.now(); runsFile.reload(); trigFile.reload(); } }
   Component.onCompleted: refresh()
   onCurChanged: load()
   function load(): void {
@@ -51,7 +50,7 @@ Singleton {
                (b.when || "").replace(/^verb (\w+)$/, "after the verb $1").replace(/^file /, "when a file appears: ").replace(/^app (.+)$/, "when $1 opens").replace(/^copy$/, "when something is copied"), b.on ? "on " + (b.on === "any" ? "anything" : "a " + b.on) : ""].filter(x => x);
     return t.length ? t.join(", ") : "by name";
   }
-  function show(n: string): void { if (n !== name) { undo = []; sel = "@"; runAt = ""; } name = n; open = true; }
+  function show(n: string): void { if (n !== name) { undo = []; sel = "@"; runAt = ""; error = ""; runErr = false; } name = n; open = true; }
   function refresh(): void { lister.running = false; lister.running = true; }
   Process {
     id: lister

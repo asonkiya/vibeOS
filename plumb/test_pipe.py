@@ -672,6 +672,9 @@ ok("k8 a shared verb", (u["from"], u["what"], u["now"]), ("verb", "Next", None))
 c, o, e = run_cli("key", "--json", "h"); u = json.loads(o)["uses"][0]
 ok("k9 the vim layer's", (u["from"], u["what"], u["active"]), ("vim", "Move", False))
 c, o, e = run_cli("key", "--free"); ok("k8 --free", (c, "Super F7" in o, "Super F9" in o), (0, True, False))
+keys._live[:] = [True, [(c_, {}) for c_, _ in lb] + [("SUPER + SHIFT + F9", {})]]
+ok("k8 --free leaves out a live bind nothing else lists", ("SUPER + SHIFT + F9" in keys.free(60), "SUPER + SHIFT + F8" in keys.free(60)), (False, True))
+keys._live[:] = [True, lb]
 c, o, e = run_cli("key", "--all", "--json"); ok("k8 --all", any(x["chord"] == "SUPER + B" for x in json.loads(o)), True)
 f10 = [pipe.save("zk10a", {"pipe": "text a | copy", "when": "copy"}), pipe.save("zk10b", {"pipe": "text b | notify b", "when": "copy"})]
 f10a = doctor.check("zk10a", pipe.saved()["zk10a"])
@@ -726,7 +729,7 @@ pipe.save("zd12", {"pipe": "text a | text b", "key": "SUPER + SHIFT + F7"})
 c, o, e = run_cli("bodge", "--check", "zd12"); ok("d12 notes only: exit 0", (c, "worth knowing" in o), (0, True))
 c, o, e = run_cli("bodge", "zd12s", "text {zz} | copy")
 ok("d12 a save prints findings on stdout, nothing on stderr", (c, o.startswith("problem        n0 Text:"), e), (0, True, ""))
-c, o, e = run_cli("bodge", "zd12s", "text a", "key=SUPER + B"); ok("d12 a refused key: stderr, exit 1", (c, e.startswith("vibe bodge: SUPER + B is the desktop's own")), (1, True))
+c, o, e = run_cli("bodge", "zd12s", "text a", "key=SUPER + B"); ok("d12 a refused key: stderr, exit 1", (c, e.startswith("vibe bodge: SUPER + B is the desktop's own") and "vibe key --free" not in e.splitlines()[0]), (1, True))
 pipe.save("zd13", {"pipe": "text {input} | text {input}", "key": "SUPER + SHIFT + F8"}); pipe.run("zd13", "SECRET", bus)
 c, o, e = run_cli("bodge", "--check", "--json"); ok("d13 nothing a run gave in the findings", ("SECRET" in o, "SECRET" in whole("zd13")), (False, True))
 ok("d14 every problem at once still saves", (bool(pipe.save("zd14", dict(G("text {zz}", "paste", "save /etc/x", "only kind urls", wires=[["s0", "s1", "q"], ["s1", "s2"], ["s2", "s3"]]), when="event q", on="urls"))), "zd14" in pipe.saved()), (True, True))
